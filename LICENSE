@@ -1,0 +1,21 @@
+Copyright (c) 2026 Mago Karaev. All rights reserved.
+
+This software and associated documentation files ("Mule Flow Viewer" and its local helper)
+are proprietary software owned by Mago Karaev.
+
+End-User Permission:
+You are permitted to install and use the distributed Mule Flow Viewer browser extension and
+its companion local helper program solely for viewing, inspecting, testing, and managing
+your Mule projects.
+
+Restrictions:
+Except as expressly permitted in writing by the copyright holder, you may not copy,
+reproduce, modify, adapt, translate, reverse-engineer, decompile, create derivative works
+from, redistribute, sublicense, or sell this software or any portion of its source code.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR
+ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
