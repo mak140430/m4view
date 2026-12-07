@@ -18,20 +18,20 @@ The browser extension works on its own for reading, diffing, checking, and pushi
 
 - Running DataWeave scripts locally with the DataWeave CLI (`dw`)
 - Opening and pushing from local clones on your machine (including self-hosted Git servers)
-- Asking locally installed Claude Code or Codex assistants about the project
+- Asking locally installed Gemini CLI, Antigravity, Claude Code, Codex, Copilot, or OpenCode assistants about the project
 
 ### Install or Update the Helper
 
 **macOS / Linux:**
 
 ```sh
-curl -fsSL https://github.com/mak140430/mule-flow-viewer/releases/download/v0.2.5/install-helper.py | python3 -
+curl -fsSL https://github.com/mak140430/mule-flow-viewer/releases/download/v0.2.6/install-helper.py | python3 -
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/mak140430/mule-flow-viewer/releases/download/v0.2.5/install-helper.py | py -
+irm https://github.com/mak140430/mule-flow-viewer/releases/download/v0.2.6/install-helper.py | py -
 ```
 
 The installer downloads the version-matched helper archive from [Releases](https://github.com/mak140430/mule-flow-viewer/releases), verifies its SHA-256 checksum, and registers the native messaging host for your user account only.
