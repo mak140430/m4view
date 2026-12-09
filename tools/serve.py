@@ -522,14 +522,49 @@ _STUDIO_CANVAS_MAP = {
     "batch:step": "batch-step",
     "batch:aggregator": "batch-commit",
 }
-_LOCAL_STUDIO_CACHE = {"checked": False, "jar": None, "entries": {}}
+_LOCAL_STUDIO_CACHE = {"checked": False, "entries": {}, "studioCount": 0, "m2Count": 0}
+
+
+def _jar_prefix(z, names, stem, art_prefix):
+    """Infer the Mule XML prefix for a local ~/.m2 mule-plugin JAR without external files."""
+    if stem in art_prefix:
+        return art_prefix[stem]
+    for n in names:
+        if n.endswith("-extension-descriptions.xml"):
+            try:
+                head = z.read(n)[:4096].decode("utf-8", "ignore")
+                m = re.search(r'xmlPrefix="([^"]+)"', head)
+                if m:
+                    return m.group(1)
+            except Exception:
+                pass
+    for n in names:
+        if n.startswith("META-INF/mule-") and n.endswith(".xsd"):
+            try:
+                head = z.read(n)[:4096].decode("utf-8", "ignore")
+                m = re.search(r'targetNamespace="http://www\.mulesoft\.org/schema/mule/([^"]+)"', head)
+                if m:
+                    tns = m.group(1)
+                    # Check if a specific prefix is declared for targetNamespace
+                    mp = re.search(r'xmlns:([A-Za-z0-9_-]+)="http://www\.mulesoft\.org/schema/mule/' + re.escape(tns) + r'"', head)
+                    return mp.group(1) if mp else tns
+            except Exception:
+                pass
+            return n[len("META-INF/mule-"):-4]
+    cleaned = re.sub(r"^(?:mule4?-|anypoint-)|-(?:connector|module|plugin)$", "", stem)
+    return cleaned or None
 
 
 def _local_studio_index():
-    """Read icon entry names directly from the user's own local Anypoint Studio jar (opt-in, zero redistribution)."""
+    """Read icon entries directly from the user's own local Anypoint Studio jar & ~/.m2/repository (opt-in, zero redistribution)."""
     if _LOCAL_STUDIO_CACHE["checked"]:
         return _LOCAL_STUDIO_CACHE
     _LOCAL_STUDIO_CACHE["checked"] = True
+    entries = {}   # safe_filename -> (jar_path, zip_entry, icon_key)
+    studio_count = 0
+    m2_count = 0
+
+    # 1. Local Anypoint Studio core component icons (optional)
     candidates = []
     env_home = os.environ.get("ANYPOINT_STUDIO_HOME")
     if env_home:
@@ -548,46 +583,92 @@ def _local_studio_index():
         if hits:
             jar = hits[-1]
             break
-    if not jar or not os.path.isfile(jar):
-        return _LOCAL_STUDIO_CACHE
-    try:
-        with zipfile.ZipFile(jar) as z:
-            names = set(z.namelist())
-        entries = {}
-        for key, stem in _STUDIO_CANVAS_MAP.items():
-            for cand in (f"images/canvas/{stem}@2x.png", f"images/canvas/{stem}.png", f"images/canvas/{stem}.svg"):
-                if cand in names:
-                    entries[key] = cand
-                    break
-        _LOCAL_STUDIO_CACHE["jar"] = jar
-        _LOCAL_STUDIO_CACHE["entries"] = entries
-    except Exception:
-        pass
+    if jar and os.path.isfile(jar):
+        try:
+            with zipfile.ZipFile(jar) as z:
+                names = set(z.namelist())
+            for key, stem in _STUDIO_CANVAS_MAP.items():
+                for cand in (f"images/canvas/{stem}@2x.png", f"images/canvas/{stem}.png", f"images/canvas/{stem}.svg"):
+                    if cand in names:
+                        ext = os.path.splitext(cand)[1] or ".png"
+                        safe = key.replace(":", "__") + ext
+                        entries[safe] = (jar, cand, key)
+                        studio_count += 1
+                        break
+        except Exception:
+            pass
+
+    # 2. Local ~/.m2/repository mule-plugin connector icons (read directly from user's own Maven cache)
+    art_prefix = {}
+    conn_catalog = os.path.join(ROOT, "catalog", "connectors.json")
+    if os.path.isfile(conn_catalog):
+        try:
+            for pfx, meta in (json.load(open(conn_catalog, encoding="utf-8")).get("connectors") or {}).items():
+                art = meta.get("artifact") or ""
+                if art:
+                    art_prefix[re.sub(r"-\d[\d.].*$", "", art)] = pfx
+        except Exception:
+            pass
+    m2_dir = os.path.expanduser("~/.m2/repository")
+    if os.path.isdir(m2_dir):
+        latest = {}
+        for rdir, _, files in os.walk(m2_dir):
+            for fn in files:
+                if fn.endswith("-mule-plugin.jar"):
+                    stem = re.sub(r"-\d[\d.].*$", "", fn)
+                    prev = latest.get(stem)
+                    if not prev or fn > os.path.basename(prev):
+                        latest[stem] = os.path.join(rdir, fn)
+        seen_pfx = set()
+        for stem, cjar in sorted(latest.items()):
+            try:
+                with zipfile.ZipFile(cjar) as z:
+                    names = z.namelist()
+                    ico = next((n for n in ("META-INF/mule-artifact/icon.svg", "META-INF/mule-artifact/icon.png", "icon/icon.svg", "icon/icon.png") if n in names), None)
+                    if not ico:
+                        ico = next((n for n in names if n.startswith("META-INF/mule-artifact/") and n.endswith((".svg", ".png"))), None)
+                    if not ico:
+                        continue
+                    pfx = _jar_prefix(z, names, stem, art_prefix)
+                    if not pfx or pfx in seen_pfx or not re.fullmatch(r"[A-Za-z0-9_.-]+", pfx):
+                        continue
+                    seen_pfx.add(pfx)
+                    ext = os.path.splitext(ico)[1] or ".svg"
+                    safe = f"m2__{pfx}{ext}"
+                    entries[safe] = (cjar, ico, f"{pfx}:*")
+                    m2_count += 1
+            except Exception:
+                pass
+
+    _LOCAL_STUDIO_CACHE["entries"] = entries
+    _LOCAL_STUDIO_CACHE["studioCount"] = studio_count
+    _LOCAL_STUDIO_CACHE["m2Count"] = m2_count
     return _LOCAL_STUDIO_CACHE
 
 
 def local_studio_icons_manifest(token=None):
     idx = _local_studio_index()
     q = f"?token={urllib.parse.quote(token)}" if token else ""
-    icons = {}
-    for key, entry in idx["entries"].items():
-        ext = os.path.splitext(entry)[1] or ".png"
-        safe = key.replace(":", "__") + ext
-        icons[key] = f"asset/{safe}{q}"
-    return {"name": "Local Anypoint Studio", "found": bool(icons), "icons": icons}
+    icons = {key: f"asset/{safe}{q}" for safe, (_, _, key) in idx["entries"].items()}
+    return {
+        "name": "Local Studio & ~/.m2",
+        "found": bool(icons),
+        "studioCount": idx["studioCount"],
+        "m2Count": idx["m2Count"],
+        "icons": icons,
+    }
 
 
 def local_studio_icon_asset(filename):
     idx = _local_studio_index()
-    if not idx["jar"] or "/" in filename or "\\" in filename or ".." in filename:
+    if "/" in filename or "\\" in filename or ".." in filename:
         return None, None
-    stem, ext = os.path.splitext(filename)
-    key = stem.replace("__", ":", 1)
-    entry = idx["entries"].get(key)
-    if not entry:
+    rec = idx["entries"].get(filename)
+    if not rec:
         return None, None
+    jar_path, entry, _ = rec
     try:
-        with zipfile.ZipFile(idx["jar"]) as z:
+        with zipfile.ZipFile(jar_path) as z:
             data = z.read(entry)
         ctype = "image/svg+xml" if entry.endswith(".svg") else "image/png"
         return data, ctype

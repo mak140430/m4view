@@ -1396,6 +1396,15 @@ pre.code.merge-code.context { opacity: .6; }
 .conn-head .spacer { flex: 1; }
 .conn-panel > input { width: 100%; }
 .conn-hint { margin: 0; font-size: 11.5px; }
+.conn-icon-bar {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--raised); font-size: 11px; line-height: 1.4; color: var(--muted);
+}
+.conn-icon-bar strong { color: var(--text); font-weight: 600; }
+.conn-icon-bar code { font-family: var(--mono); font-size: 10.5px; color: var(--text); }
+.conn-icon-btn { font-size: 11px; padding: 0; }
+.conn-name .chip-muted { opacity: .65; font-size: 10px; }
 .conn-notice { margin: 0; }
 .conn-list { flex: 1; overflow: auto; min-height: 0; margin: 0 -4px; padding: 0 4px; }
 .conn-name {

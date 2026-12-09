@@ -8,10 +8,12 @@ import { CORE_PALETTE, TEST_ONLY } from './connectors.js';
 export const DRAG_TYPE = 'application/x-mfv-connector';
 
 /**
- * catalog: {prefix: entry}; icons: {url(key)}; onClose(); used: Set of prefixes the project already uses (listed first).
+ * catalog: {prefix: entry}; icons: {url(key), active, meta?, hasPackIcon?}; onClose();
+ * getIconStatus?: () => { mode: 'local'|'default', hasHelper: boolean, studioCount?: number, m2Count?: number, error?: string };
+ * onConfigureIcons?: (action: 'enable'|'default'|'setup') => void;
  * -> {el, refresh(used)}
  */
-export function createConnectorPanel({ catalog, icons, onClose }) {
+export function createConnectorPanel({ catalog, icons, onClose, getIconStatus, onConfigureIcons }) {
   // MUnit's modules are for tests (src/test), not for a flow
   const entries = Object.values(catalog).filter((e) => e.prefix && (e.operations?.length || e.sources?.length) && !TEST_ONLY.test(e.prefix))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -19,6 +21,7 @@ export function createConnectorPanel({ catalog, icons, onClose }) {
   const open = new Set(['core-routers', 'core-components']);      // core essentials expanded by default
   const shut = new Set();      // collapsed while a search would show them open
   const search = h('input.mono', { type: 'text', placeholder: 'Find router, component, or connector', spellcheck: 'false', 'aria-label': 'Find router, component, or connector' });
+  const iconBar = h('div.conn-icon-bar', { hidden: true });
   const list = h('div.conn-list');
   const wide = h('button.icon-btn', { title: 'Wider', 'aria-label': 'Wider', onclick: () => {
     el.classList.toggle('wide');
@@ -30,7 +33,39 @@ export function createConnectorPanel({ catalog, icons, onClose }) {
       h('button.icon-btn', { title: 'Close', 'aria-label': 'Close', onclick: () => onClose() }, '×')),
     search,
     h('p.muted.conn-hint', 'Drag routers, components, or operations onto a step or flow; sources & flows onto the canvas.'),
+    iconBar,
     list);
+
+  function renderIconBar() {
+    if (!getIconStatus) { iconBar.hidden = true; return; }
+    const st = getIconStatus();
+    iconBar.hidden = false;
+    if (st.mode === 'local') {
+      const parts = [];
+      if (st.m2Count) parts.push(`${st.m2Count} from ~/.m2`);
+      if (st.studioCount) parts.push(`${st.studioCount} Studio`);
+      const summary = parts.length ? parts.join(' · ') : 'loaded';
+      iconBar.replaceChildren(
+        h('span.conn-icon-text',
+          h('strong', 'Local icons: '), `${summary}. Connectors not in `, h('code', '~/.m2'), ' use default icons.'),
+        onConfigureIcons ? h('button.link.conn-icon-btn', { type: 'button', onclick: () => onConfigureIcons('default') }, 'Use defaults') : null,
+      );
+    } else if (st.hasHelper) {
+      iconBar.replaceChildren(
+        h('span.conn-icon-text',
+          st.error || 'Showing default icons. Connect to your local ',
+          ...(st.error ? [] : [h('code', '~/.m2'), ' for real connector icons (missing ones keep defaults).'])),
+        onConfigureIcons ? h('button.link.conn-icon-btn', { type: 'button', onclick: () => onConfigureIcons('enable') }, 'Load from ~/.m2') : null,
+      );
+    } else {
+      iconBar.replaceChildren(
+        h('span.conn-icon-text',
+          'Showing default icons. Connect the local helper to read real connector icons from your ',
+          h('code', '~/.m2'), ' (missing ones keep defaults).'),
+        onConfigureIcons ? h('button.link.conn-icon-btn', { type: 'button', onclick: () => onConfigureIcons('setup') }, 'Setup helper →') : null,
+      );
+    }
+  }
 
   const coreOp = (group, item) => {
     const canvasDrop = item.kind === 'source' || item.kind === 'top';
@@ -65,6 +100,7 @@ export function createConnectorPanel({ catalog, icons, onClose }) {
   }, h('img', { src: icons.url(`${entry.prefix}:${name}`), alt: '' }), h('span', name), kind === 'source' ? h('span.chip', 'source') : null);
 
   function render() {
+    renderIconBar();
     // "http:request" as the drag text shows it: the connector, then its operation
     let q = search.value.trim().toLowerCase();
     let only = null;
@@ -101,14 +137,23 @@ export function createConnectorPanel({ catalog, icons, onClose }) {
       })
       .filter((x) => x.show)
       .sort((a, b) => (used.has(b.e.prefix) - used.has(a.e.prefix)) || a.e.name.localeCompare(b.e.name));
+    const localActive = icons.active && icons.active !== 'builtin';
     for (const { e, ops, srcs } of shown.slice(0, 300)) {
       const expanded = open.has(e.prefix) || ((q || only) && (ops.length + srcs.length) <= 12 && !shut.has(e.prefix));
+      const hasLocal = !localActive || !icons.hasPackIcon || icons.hasPackIcon(`${e.prefix}:config`);
       rows.push(h(`div.conn-item${expanded ? '.open' : ''}`,
-        h('button.conn-name', { 'aria-expanded': String(!!expanded), onclick: () => {
-          if (expanded) { open.delete(e.prefix); shut.add(e.prefix); } else { open.add(e.prefix); shut.delete(e.prefix); }
-          render();
-        } },
-          h('img', { src: icons.url(`${e.prefix}:config`), alt: '' }), h('span', e.name), used.has(e.prefix) ? h('span.chip', 'in use') : null),
+        h('button.conn-name', {
+          'aria-expanded': String(!!expanded),
+          title: hasLocal ? `${e.name} (${e.prefix})` : `${e.name} (${e.prefix}) — not in your local ~/.m2, using default icon`,
+          onclick: () => {
+            if (expanded) { open.delete(e.prefix); shut.add(e.prefix); } else { open.add(e.prefix); shut.delete(e.prefix); }
+            render();
+          },
+        },
+          h('img', { src: icons.url(`${e.prefix}:config`), alt: '' }),
+          h('span', e.name),
+          used.has(e.prefix) ? h('span.chip', 'in use') : null,
+          !hasLocal ? h('span.chip.chip-muted', 'default') : null),
         expanded ? h('div.conn-ops', srcs.map((s) => op(e, s, 'source')), ops.map((o) => op(e, o, 'operation'))) : null));
     }
     list.replaceChildren(...(rows.length ? rows : [h('p.muted.conn-empty', 'No palette item or connector matches.')]));

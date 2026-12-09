@@ -144,18 +144,44 @@ export class Icons {
     this.cache = new Map();
   }
 
-  /** Load a file pack (e.g. from the user's own local Studio via the optional helper). */
+  /** Load a file pack (e.g. from the user's own local Studio / ~/.m2 via the optional helper). */
   async loadPack(id, baseUrl, init = {}) {
     try {
       const res = await fetch(new URL('pack.json', baseUrl), init);
       if (!res.ok) return false;
       const manifest = await res.json();
       if (!manifest?.icons || !Object.keys(manifest.icons).length) return false;
-      this.packs.set(id, { name: manifest.name || id, base: baseUrl, manifest });
+      this.packs.set(id, {
+        name: manifest.name || id,
+        base: baseUrl,
+        manifest,
+        studioCount: manifest.studioCount || 0,
+        m2Count: manifest.m2Count || 0,
+      });
       return true;
     } catch {
       return false;
     }
+  }
+
+  meta(id = this.active) {
+    const p = this.packs.get(id);
+    if (!p) return null;
+    return {
+      id,
+      name: p.name,
+      studioCount: p.studioCount || 0,
+      m2Count: p.m2Count || 0,
+      total: p.manifest?.icons ? Object.keys(p.manifest.icons).length : 0,
+    };
+  }
+
+  /** True when the active pack (e.g. local Studio / ~/.m2) supplies a real icon for `key` instead of falling back to built-in defaults. */
+  hasPackIcon(key) {
+    const [prefix] = key.split(':');
+    const pack = this.packs.get(this.active);
+    const icons = pack?.manifest?.icons;
+    return !!(icons && (icons[key] ?? icons[ALIASES[key]] ?? icons[`${prefix}:*`]));
   }
 
   use(id) {

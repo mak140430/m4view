@@ -3800,6 +3800,80 @@ async function showPalette() {
 let connPanel = null;
 let connWanted = false;   // opened, and not closed since: it comes back with the canvas
 let connOn = false;       // the view is a canvas that takes drops
+let localIconError = '';
+let helperAvailable = false;
+
+function getIconStatus() {
+  const m = icons.active === 'local-studio' ? icons.meta('local-studio') : null;
+  if (m) return { mode: 'local', hasHelper: true, studioCount: m.studioCount, m2Count: m.m2Count };
+  return { mode: 'default', hasHelper: helperAvailable, error: localIconError };
+}
+
+async function loadLocalIcons(activate = true) {
+  localIconError = '';
+  if (!helperServer) return false;
+  try {
+    const srv = typeof helperServer === 'function' ? await helperServer() : helperServer;
+    if (!srv || typeof srv.base !== 'string') {
+      localIconError = 'Local helper is not running yet — install/start it to read ~/.m2.';
+      connPanel?.refresh(connectorsUsed());
+      return false;
+    }
+    const iconBase = new URL(`${srv.base || ''}/api/local-studio-icons/`, location.href);
+    const ok = icons.packs.has('local-studio') || await icons.loadPack('local-studio', iconBase, {
+      headers: srv.token ? { 'X-MFV-Token': srv.token } : {},
+    });
+    if (!ok) {
+      localIconError = 'No connector JARs found in ~/.m2 or local Studio — using default icons.';
+      connPanel?.refresh(connectorsUsed());
+      return false;
+    }
+    if (activate) {
+      icons.use('local-studio');
+      prefs.set('icons', 'local-studio');
+      setupControls();
+      rerender();
+      connPanel?.refresh(connectorsUsed());
+    }
+    return true;
+  } catch {
+    localIconError = 'Could not reach local helper for ~/.m2 icons — using default icons.';
+    connPanel?.refresh(connectorsUsed());
+    return false;
+  }
+}
+
+async function configureIcons(action) {
+  if (action === 'setup') {
+    if (typeof chrome !== 'undefined' && chrome.runtime?.openOptionsPage) chrome.runtime.openOptionsPage();
+    else window.open(new URL('../setup.html', location.href).href, '_blank', 'noopener');
+    return;
+  }
+  if (action === 'default') {
+    localIconError = '';
+    icons.use('builtin');
+    prefs.set('icons', 'builtin');
+    try { if (typeof chrome !== 'undefined' && chrome.storage?.sync) await chrome.storage.sync.set({ localStudioIcons: false }); } catch {}
+    setupControls();
+    rerender();
+    connPanel?.refresh(connectorsUsed());
+    return;
+  }
+  if (action === 'enable') {
+    try { if (typeof chrome !== 'undefined' && chrome.storage?.sync) await chrome.storage.sync.set({ localStudioIcons: true }); } catch {}
+    await loadLocalIcons(true);
+  }
+}
+
+function makeConnPanel() {
+  return createConnectorPanel({
+    catalog: catalog.connectors,
+    icons,
+    onClose: () => showConnectors(false),
+    getIconStatus,
+    onConfigureIcons: configureIcons,
+  });
+}
 
 /** Prefixes the project already uses: listed first. */
 function connectorsUsed() {
@@ -3819,7 +3893,7 @@ function showConnectors(show) {
     return;
   }
   if (show && !connPanel) {
-    connPanel = createConnectorPanel({ catalog: catalog.connectors, icons, onClose: () => showConnectors(false) });
+    connPanel = makeConnPanel();
     document.querySelector('.center').append(connPanel.el);
   }
   if (connPanel) {
@@ -3836,7 +3910,7 @@ function paintConnectors(on) {
   // Keep the Connectors button visible in the top bar so users can find it even while History/Overview is open
   $('connectors-toggle').hidden = !canHave;
   if (connOn && connWanted && !connPanel) {
-    connPanel = createConnectorPanel({ catalog: catalog.connectors, icons, onClose: () => showConnectors(false) });
+    connPanel = makeConnPanel();
     document.querySelector('.center').append(connPanel.el);
   }
   if (connPanel) connPanel.el.hidden = !(connWanted && connOn);
@@ -4104,6 +4178,7 @@ function setupControls() {
     icons.use(packSelect.value);
     prefs.set('icons', packSelect.value);
     rerender();
+    connPanel?.refresh(connectorsUsed());
   };
 
   $('env-wrap').hidden = !live.environments.length;
@@ -4235,11 +4310,14 @@ async function open(a) {
   diff = null;
   activeSchemas = { ...baseSchemas };
   // Live ~/.m2 introspection via local helper: merges pinned & custom/private org connector schemas on top of bundled catalog
+  helperAvailable = false;
   if (helperServer) {
     (async () => {
       try {
         const srv = typeof helperServer === 'function' ? await helperServer() : helperServer;
-        if (!srv || typeof srv.base !== 'string') return;
+        helperAvailable = !!(srv && typeof srv.base === 'string');
+        if (connPanel && !connPanel.el.hidden) connPanel.refresh(connectorsUsed());
+        if (!helperAvailable) return;
         const r = await fetch(`${srv.base}/api/schemas`, { headers: srv.token ? { 'X-MFV-Token': srv.token } : {} });
         if (!r.ok) return;
         const j = await r.json();
@@ -4247,24 +4325,15 @@ async function open(a) {
           activeSchemas = { ...baseSchemas, ...j.elements };
           if (readHash().sel) renderPanel(readHash());
         }
-        // Opt-in local Anypoint Studio icon loader (OFF by default; reads user's own Studio jar locally)
-        let wantLocalStudio = false;
+        // Opt-in local ~/.m2 & Anypoint Studio icon loader (OFF by default; reads user's own local JARs)
+        let wantLocalStudio = prefs.get('icons') === 'local-studio';
         try {
           if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
             const st = await chrome.storage.sync.get({ localStudioIcons: false });
             wantLocalStudio = !!st.localStudioIcons;
           }
         } catch { /* non-extension dev mode */ }
-        if (wantLocalStudio && !icons.packs.has('local-studio')) {
-          const ok = await icons.loadPack('local-studio', `${srv.base}/api/local-studio-icons/`, {
-            headers: srv.token ? { 'X-MFV-Token': srv.token } : {},
-          });
-          if (ok) {
-            icons.use(prefs.get('icons') || 'local-studio');
-            setupControls();
-            rerender();
-          }
-        }
+        if (wantLocalStudio) await loadLocalIcons(true);
       } catch { /* helper/schemas optional */ }
     })();
   }
