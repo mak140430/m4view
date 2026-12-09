@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>M4View</title>
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="sidebar-toggle" class="icon-btn" title="Hide the file list (⌘B)"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+    <button id="back" class="icon-btn" title="Back">‹</button>
+    <button id="forward" class="icon-btn" title="Forward">›</button>
+    <strong id="project-name">M4View</strong>
+    <button id="where" class="where" hidden></button>
+    <button id="where-back" class="icon-btn" hidden title="Back to your working copy">×</button>
+    <button id="palette-open" class="palette-hint" title="Go to a flow, file or branch, or paste a link">
+      <span>Search flows, files, branches</span><span class="kbd">⌘K</span>
+    </button>
+    <button id="changes-toggle" hidden title="Changes kept in this browser: review them, see them on the canvas">Changes <span id="changes-count" class="count"></span></button>
+    <button id="ask-toggle" class="ask-toggle" title="Ask Claude Code or Codex about what is open"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Ask</span></button>
+    <span class="spacer"></span>
+    <div class="seg">
+      <button id="xml-toggle" hidden title="Show the file's XML">XML</button>
+      <button id="history" hidden title="Commits and what they changed">History</button>
+      <button id="grid-toggle" hidden title="Elements that differ between branches">Branches</button>
+      <button id="overview-toggle" title="Entry points and their errors, what the app calls, properties per environment, library versions">Overview</button>
+      <button id="checks-toggle" hidden title="What in this project is worth a second look">Checks <span id="checks-count" class="count" hidden></span></button>
+      <button id="play-toggle" title="Your own DataWeave: inputs, variables, files, script and output">Playground</button>
+    </div>
+    <button id="connectors-toggle" hidden title="Mule Palette: drag routers, components, scopes, or connectors onto the canvas">Palette</button>
+    <label id="colour-wrap" hidden title="Colour elements by when they last changed, or by who changed them">Colour
+      <select id="colour"><option value="">None</option><option value="age">Age</option><option value="author">Author</option></select></label>
+    <label id="env-wrap" hidden>Env <select id="env"></select></label>
+    <button id="secure-key" class="icon-btn" hidden title="Key for secure:: properties"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3m-3 3 2 2m-5 1 2 2"/></svg></button>
+    <label id="icons-wrap">Icons <select id="icon-pack"></select></label>
+    <button id="update-ready" class="update-ready" hidden title="Restarts the extension: its tabs and panels close and open again from the button">Update ready</button>
+    <button id="open-tab" class="icon-btn" hidden title="Full screen: its own window" aria-label="Full screen"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+    <button id="theme" class="icon-btn" title="Light or dark"></button>
+    <button id="open-folder">Open folder</button>
+  </header>
+  <div id="diffbar" class="diffbar" hidden>
+    <button id="branch" class="branch-button" hidden title="Branch: type to find one"></button>
+    <button id="older" class="icon-btn" title="Older commit">‹</button>
+    <select id="commit" hidden></select>
+    <button id="commit-pick" class="branch-button commit-button" title="Commit: type to find one"></button>
+    <button id="newer" class="icon-btn" title="Newer commit">›</button>
+    <button id="into" class="branch-button" hidden></button>
+    <span id="replay-wrap" class="replay" hidden>
+      <button id="replay" class="icon-btn" title="Replay this file's commits, oldest first"></button>
+      <input type="range" id="scrub" min="0" step="1" title="Drag through this file's commits">
+    </span>
+    <label title="Only commits that touch this file or the DataWeave it uses"><input type="checkbox" id="file-only"> This file</label>
+    <span id="commit-meta" class="muted"></span>
+    <span class="spacer"></span>
+    <button id="merge-toggle" hidden></button>
+    <button id="text-toggle" title="Every change as text: each file's lines added and removed">Text</button>
+    <button id="impact-toggle" title="The endpoints, schedules and listeners that run what this changes">Impact</button>
+    <button id="review-toggle" title="Comments by Claude Code or Codex on what this pull request changes, each posted only when you click Post" hidden>Review</button>
+    <button id="notes" title="What this comparison changes, as Markdown to paste">Release notes</button>
+  </div>
+  <div id="draftbar" class="draftbar" hidden>
+    <span id="draft-label" class="draft-label"></span>
+    <span class="spacer"></span>
+    <button id="draft-undo" class="draft-btn" title="Undo last edit (⌘Z / Ctrl+Z)">↶ Undo</button>
+    <button id="draft-redo" class="draft-btn" title="Redo edit (⌘⇧Z / Ctrl+Y)">↷ Redo</button>
+    <button id="draft-diff" class="draft-btn" title="Inspect visual red/green diff of your edits">Review diff</button>
+    <button id="draft-discard" class="draft-btn danger" title="Revert all unsaved draft edits (can still be redone with ⌘⇧Z)">Undo all</button>
+    <button id="draft-save" class="draft-btn primary" title="Review diff, write commit message, and commit & push to your branch">Save &amp; Commit…</button>
+  </div>
+  <div class="layout">
+    <aside class="sidebar">
+      <input id="search" type="search" placeholder="Find flow or paste a link" autocomplete="off">
+      <nav id="tree"></nav>
+    </aside>
+    <div id="sidebar-resize" title="Drag to resize, double-click to reset"></div>
+    <div class="center">
+      <main id="main"><div class="empty-state">Open a Mule project folder to start.</div></main>
+      <div id="xml" hidden><div class="xml-resize" title="Drag to resize, double-click to reset"></div></div>
+    </div>
+    <div id="panel-resize" hidden title="Drag to resize, double-click to reset"></div>
+    <aside id="panel" hidden></aside>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

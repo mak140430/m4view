@@ -1,0 +1,55 @@
+name: CI & Release Verification
+
+on:
+  push:
+    branches: ['main']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run JavaScript test suites
+        run: |
+          for t in tools/test_*.mjs; do
+            case "$t" in
+              tools/test_host_push.mjs) continue ;;
+            esac
+            echo "=== $t ==="
+            node "$t"
+          done
+
+      - name: Build extension & helper packages
+        run: python3 tools/build_extension.py
+
+      - name: Run Python test suites
+        run: |
+          for t in tools/test_*.py; do
+            case "$t" in
+              tools/test_helper_protocol.py) continue ;;
+            esac
+            echo "=== $t ==="
+            python3 "$t"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: m4view-dist
+          path: |
+            dist/m4view-*.zip
+            dist/store/*

@@ -1,0 +1,15 @@
+{
+  "name": "m4view",
+  "private": true,
+  "license": "MIT",
+  "homepage": "https://github.com/mak140430/m4view",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mak140430/m4view.git"
+  },
+  "type": "module",
+  "scripts": {
+    "serve": "python3 tools/serve.py",
+    "smoke": "node tools/smoke.mjs"
+  }
+}

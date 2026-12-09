@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>M4View · Setup</title>
+  <script src="viewer/theme.js"></script>
+  <link rel="stylesheet" href="viewer/styles.css">
+  <link rel="stylesheet" href="setup.css">
+</head>
+<body class="setup">
+  <main class="setup-main">
+    <header class="setup-head"><img src="icons/icon48.png" alt=""><h1>M4View</h1><span id="version" class="muted"></span><span class="spacer"></span><button id="update-now" class="update-ready" hidden></button><a id="check-update">Check for updates</a><a id="open-guide">Setup guide</a></header>
+    <section id="problem" class="setup-card problem" hidden></section>
+    <section class="setup-card">
+      <h2>Local helper <span class="optional">optional</span></h2>
+      <p class="muted">One program on this computer for what a browser cannot do: the features below, each optional, and repositories on self-hosted servers, opened from your clones. Azure DevOps, GitHub, GitLab and Bitbucket need nothing installed.</p>
+      <div id="helper" class="muted">Checking…</div>
+      <div id="features" class="features" hidden></div>
+      <div id="install" hidden>
+        <ol>
+          <li>Install <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">Python 3.8+</a> and
+            <a href="https://git-scm.com/downloads" target="_blank" rel="noopener">git</a>.
+            The <a href="https://github.com/mulesoft/data-weave-cli" target="_blank" rel="noopener">DataWeave CLI</a> is optional (running scripts).</li>
+          <li>In a terminal, run
+            <pre class="code"><code class="install-cmd"></code></pre>
+            <span class="muted install-what"></span></li>
+          <li><a id="recheck">Check again</a></li>
+        </ol>
+      </div>
+    </section>
+    <section id="ai-defaults-card" class="setup-card" hidden>
+      <h2>Default AI models (Ask &amp; ⌘K Refactor) <span class="optional">at most 2 at once</span></h2>
+      <p class="muted">Pick your primary local CLI model (used for Ask, ⌘K Refactor, merge suggestions, and PR review) and an optional second model to compare answers side by side.</p>
+      <div class="ai-slots">
+        <label class="ai-slot-label">Primary model (Slot 1)
+          <select id="ai-slot-1"></select>
+        </label>
+        <label class="ai-slot-label">Second model · side-by-side (Slot 2)
+          <select id="ai-slot-2"></select>
+        </label>
+      </div>
+      <p id="ai-defaults-saved" class="muted ai-saved" hidden></p>
+    </section>
+    <section id="fast-hints-card" class="setup-card">
+      <h2>Fast Tab Ghost Hints <span class="optional">optional · ~200–650 ms</span></h2>
+      <div id="fast-hints-root"></div>
+    </section>
+    <section class="setup-card">
+      <h2>The button opens the viewer in</h2>
+      <div id="open-in" class="seg"><button data-v="tab">A new tab</button><button data-v="panel">The side panel</button></div>
+      <p class="muted">The side panel stays next to the page; drag its edge to resize it. Right-click a page for the other one.</p>
+    </section>
+    <section class="setup-card">
+      <h2>Arrow on the right edge of repository pages</h2>
+      <div id="edge" class="seg"><button data-v="on">On</button><button data-v="off">Off</button></div>
+      <p class="muted">It slides the viewer in over the page, as wide as you drag it. <span id="edge-github" hidden>GitHub needs your permission first: <a id="edge-github-allow">show it on GitHub</a>.</span></p>
+    </section>
+    <section class="setup-card">
+      <h2>Flow &amp; connector icons</h2>
+      <div id="local-studio-icons" class="seg"><button data-v="builtin">Built-in (M4View)</button><button data-v="studio">My local Anypoint Studio</button></div>
+      <p class="muted">M4View ships with its own clean-room vector icons (no vendor logos). If you have Anypoint Studio installed locally and use the local helper, you can optionally load icons from your own local Studio installation at runtime.</p>
+    </section>
+    <section id="tokens" class="setup-card" hidden>
+      <h2>GitHub token</h2>
+      <div class="setup-actions"><span class="muted">Saved in this browser, sent only to api.github.com.</span><button id="forget-token">Remove</button></div>
+    </section>
+  </main>
+  <div id="guide" class="guide-backdrop" hidden>
+    <div class="guide" role="dialog" aria-labelledby="guide-title">
+      <header class="guide-head">
+        <img src="icons/icon48.png" alt="">
+        <div><h2 id="guide-title">M4View</h2><div class="muted">Nothing to install.</div></div>
+      </header>
+      <ol class="guide-steps">
+        <li class="done">
+          <h3>Open a Mule project on Azure DevOps, GitHub, GitLab or Bitbucket</h3>
+          <p class="muted">A file, a branch or a pull request, then click the extension's button or press <span class="kbd">Alt+Shift+M</span>. It reads the repository with the sign-in this browser already has (GitHub asks once for a read-only token). Pin the button from the puzzle-piece menu to keep it at hand.</p>
+        </li>
+      </ol>
+      <h3 class="guide-section">Optional: the local helper</h3>
+      <p class="muted">For running DataWeave scripts and MUnit test inputs, and for self-hosted servers (GitHub Enterprise, your own GitLab or Bitbucket), which it opens from your clones. Each step ticks itself off.</p>
+      <ol class="guide-steps">
+        <li data-check="python">
+          <h3>Python 3.8+ and git <span class="check" data-for="python"></span></h3>
+          <p class="muted">The helper is a small Python program; git reads the history of your clones.</p>
+          <div class="os-cmd" data-os="mac"><pre class="code"><code>brew install python git</code></pre></div>
+          <div class="os-cmd" data-os="win"><pre class="code"><code>winget install Python.Python.3.12 Git.Git</code></pre></div>
+          <div class="os-cmd" data-os="linux"><pre class="code"><code>sudo apt install python3 git</code></pre></div>
+          <p class="muted os-note" data-os="mac">No Homebrew? <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a> has an installer; git comes with <span class="mono">xcode-select --install</span>.</p>
+        </li>
+        <li data-check="helper">
+          <h3>Install the helper <span class="check" data-for="helper"></span></h3>
+          <p class="muted">In a terminal, run:</p>
+          <pre class="code"><code class="install-cmd"></code></pre>
+          <p class="muted install-what"></p>
+        </li>
+        <li data-check="dw">
+          <h3>DataWeave CLI <span class="check" data-for="dw"></span></h3>
+          <p class="muted">The engine the helper runs scripts, MUnit test inputs and output comparisons with.</p>
+          <div class="os-cmd" data-os="mac"><pre class="code"><code>brew install mulesoft/data-weave/dw</code></pre></div>
+          <p class="muted os-note" data-os="win linux">Download it from <a href="https://github.com/mulesoft/data-weave-cli/releases" target="_blank" rel="noopener">github.com/mulesoft/data-weave-cli</a> and put <span class="mono">dw</span> on your PATH, then run <span class="mono">install.py</span> again so the helper sees it.</p>
+        </li>
+      </ol>
+      <h3 class="guide-section">Optional: fast Tab ghost suggestions (~200–400 ms)</h3>
+      <p class="muted">For inline Tab autocomplete in DataWeave &amp; XML (separate from Ask / ⌘K), grab a free API key from <a href="https://console.groq.com/keys" target="_blank" rel="noopener">Groq (free, no card)</a> or <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Gemini AI Studio (free tier)</a> — or <a href="https://cloud.cerebras.ai/" target="_blank" rel="noopener">Cerebras</a> / <a href="https://console.mistral.ai/api-keys" target="_blank" rel="noopener">Mistral Codestral</a> — and paste it under <strong>Fast Tab Ghost Hints</strong> on the Setup page or via <strong>⚡ Fast hints</strong> in the editor.</p>
+      <footer class="guide-foot"><span id="guide-status" class="muted"></span><span class="spacer"></span><button id="guide-done" class="run-button">Done</button></footer>
+    </div>
+  </div>
+  <script type="module" src="panel-follow.js"></script>
+  <script type="module" src="setup.js"></script>
+</body>
+</html>

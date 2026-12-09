@@ -1,0 +1,89 @@
+{
+  "manifest_version": 3,
+  "name": "M4View",
+  "version": "0.2.15",
+  "description": "Visual flows, diffs, DataWeave, MUnit & editing for Mule 4 projects on Azure DevOps, GitHub, GitLab or Bitbucket.",
+  "homepage_url": "https://github.com/mak140430/m4view",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1CP7sS5xXCNN4cGs94C1sUu5DdX4dc91sddLH6lF722q91baM7TrtLgRkDRfDQwYDM8dht3luJsnu5Qq1uqpOz4Hf5rWUeI116GYlsfWx449dbasCI1x1/r4vAdQbhRJjL/t0tuJGMk7IzCyu6HqyvQfDRhBmw9Z+EySIVGJgZyH8dkfd3Z3VE6ILE6tBkSxszViz0lF5cfvvNWtaFFC9XSuwRh2LnCdUbrEE1OuczEpxxHjrMH+87GGAu/tkgALWJsLoJzW+SGW/r7OCc7c54nCCX0jcMN/wCZqQcC9kmQbF92bJLZnwz0z/IG7UD+Gfmu7vCtqXvpQA7xGacfTjQIDAQAB",
+  "minimum_chrome_version": "120",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Open in M4View",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "nativeMessaging",
+    "storage",
+    "contextMenus",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://dev.azure.com/*",
+    "https://*.visualstudio.com/*",
+    "https://api.github.com/*",
+    "https://gitlab.com/*",
+    "https://bitbucket.org/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://github.com/*"
+  ],
+  "side_panel": {
+    "default_path": "panel.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://dev.azure.com/*",
+        "https://*.visualstudio.com/*",
+        "https://gitlab.com/*",
+        "https://bitbucket.org/*"
+      ],
+      "js": [
+        "edge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "viewer/index.html",
+        "setup.html"
+      ],
+      "matches": [
+        "https://dev.azure.com/*",
+        "https://*.visualstudio.com/*",
+        "https://gitlab.com/*",
+        "https://bitbucket.org/*",
+        "https://github.com/*"
+      ]
+    }
+  ],
+  "options_page": "setup.html",
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
+      "description": "Open the page in M4View"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://dev.azure.com https://*.visualstudio.com https://api.github.com https://gitlab.com https://bitbucket.org https://api.groq.com https://api.cerebras.ai https://generativelanguage.googleapis.com https://codestral.mistral.ai https://aiplatform.googleapis.com https://*.aiplatform.googleapis.com https://fonts.googleapis.com https://fonts.gstatic.com http://127.0.0.1:* http://localhost:*"
+  }
+}

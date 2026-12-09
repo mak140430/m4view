@@ -1,6 +1,6 @@
-# Mule Flow Viewer: privacy policy
+# M4View: privacy policy
 
-Mule Flow Viewer runs in your browser. It collects nothing and sends nothing to its authors or to anyone else.
+M4View runs in your browser. It collects nothing and sends nothing to its authors or to anyone else.
 
 **What it reads.** When you click its button (or use its shortcut, its context menu, or the arrow it shows on the right edge of repository pages), it reads that tab's address, the text you have selected, and the page's header text. It uses them to find the repository, file, lines or pull request the page shows. It reads nothing at any other time and from no other tab.
 
@@ -16,4 +16,4 @@ Mule Flow Viewer runs in your browser. It collects nothing and sends nothing to 
 
 **Third parties.** None: no analytics, no tracking, no advertising. Links you open (for example the setup guide's download links) go to those sites as usual.
 
-Questions: open an issue at https://github.com/mak140430/mule-flow-viewer/issues.
+Questions: open an issue at https://github.com/mak140430/m4view/issues.
