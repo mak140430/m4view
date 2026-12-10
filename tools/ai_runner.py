@@ -1111,7 +1111,7 @@ class Codex:
                                          text=True, encoding="utf-8", bufsize=1, **NEW_GROUP)
             threading.Thread(target=self._read, args=(self.proc,), daemon=True).start()
             try:
-                self._call("initialize", {"clientInfo": {"name": "m4view", "title": "M4View", "version": "0.2.17"}})
+                self._call("initialize", {"clientInfo": {"name": "m4view", "title": "M4View", "version": "0.2.18"}})
                 self._send({"method": "initialized", "params": {}})
                 account = self._call("account/read", {}, timeout=60)
             except (RuntimeError, OSError):
