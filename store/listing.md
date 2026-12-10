@@ -30,7 +30,9 @@ Visual flows, diffs, DataWeave, MUnit & editing for Mule 4 projects on Azure Dev
 **Description:**
 Open a Mule 4 project's page on Azure DevOps, GitHub, GitLab or Bitbucket (a file, a branch or a pull request) and see its flows as Anypoint Studio draws them. Nothing to install: it reads the repository with the sign-in your browser already has (GitHub asks once for a read-only token).
 
-- Every flow, scope, router and error handler, with Studio's icons. Click a component for its settings, resolved properties and DataWeave.
+- Every flow, scope, router and error handler, rendered with clean-room vector icons (or optionally your own local ~/.m2 & Anypoint Studio connector icons via the local helper). Click a component for its settings, resolved properties and DataWeave.
+- Full repository file browser & editor: view, create, edit and validate any file in the repo — Mule XMLs, MUnit suites, pom.xml, YAML/properties, DWL scripts, and RAML/JSON — in a unified multi-file browser draft with Undo/Redo.
+- Open Pull Requests & AI Code Review: browse every open PR on the repo, inspect visual canvas diffs + Impact summaries, run a per-line and overall review with your chosen local AI CLI (Claude Code, Gemini CLI, Codex, OpenCode, or Antigravity), and optionally publish comments + Approve / Request changes on your behalf.
 - History: any commit, branch or pull request as a visual diff. Changed, added and removed elements are marked on the canvas, and conflicts in a merge preview are flagged.
 - Branches side by side: see whether a change has reached qa, preprod or main.
 - Element history and blame: who changed an element, when, and on which branches it differs.
@@ -66,9 +68,11 @@ Optional: the free local helper (Python 3.8+) runs DataWeave scripts on your com
   4. `7-entry-points.png`: an endpoint's errors, their handlers and the HTTP status of each.
   5. `4-dataweave.png`: a transform run with its MUnit test's inputs.
 - Small promo tile 440×280: `promo-tile-440x280.png`
+- Demo video (YouTube URL field in Store Listing): upload `docs/demos/m4view-demo.mp4` to YouTube and paste its URL into the **YouTube video** box on the Store Listing tab (Chrome Web Store does not accept animated GIFs in screenshots, so YouTube is the official playable demo slot).
 
-To retake them: `python3 tools/demo/make_demo_repo.py <folder>/orders-api`, then
+To retake screenshots: `python3 tools/demo/make_demo_repo.py <folder>/orders-api`, then
 `node tools/store_screenshots.mjs "<chrome binary>" <folder>/orders-api store/screenshots` and `python3 tools/make_promo_tile.py`.
+To re-record animated GIFs & MP4 demo: `node tools/record_demos.mjs` (records live against `mak140430/m4view-demo-orders-api` into `docs/demos/`).
 
 ## Privacy practices tab
 

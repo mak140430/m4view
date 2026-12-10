@@ -5,14 +5,41 @@ An open-source Chrome extension (MIT) for Mule 4 projects — renders, diffs, te
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/m4view/okhagghkkpjibcneflnlcmogabfkhbcm)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-![Flows with the XML of the selected lines](store/screenshots/1-flows.png)
+![M4View live walkthrough — GitHub to visual flows, file editing, open PRs & AI review](docs/demos/hero-walkthrough.gif)
 
+> **Try it live:** install [M4View](https://chromewebstore.google.com/detail/m4view/okhagghkkpjibcneflnlcmogabfkhbcm) and open our public sample Mule 4 repository at **[`mak140430/m4view-demo-orders-api`](https://github.com/mak140430/m4view-demo-orders-api)** — includes Mule 4 flows, DataWeave scripts, MUnit tests, multi-environment properties, branches, and open PRs.
+
+- [Demos](#demos)
 - [Install](#install)
 - [Open a project](#open-a-project)
 - [What it shows](#what-it-shows)
 - [The local helper (optional)](#the-local-helper-optional)
 - [Privacy and security](#privacy-and-security)
 - [Development](#development)
+
+## Demos
+
+Every demo below is recorded live from [`mak140430/m4view-demo-orders-api`](https://github.com/mak140430/m4view-demo-orders-api) in Chrome with M4View installed — no local setup required for browsing, visual diffs, file editing, or PR inspection.
+
+### 1. From GitHub XML to Studio-style Visual Canvas in one click
+Open any Mule 4 repository on GitHub, Azure DevOps, GitLab, or Bitbucket, click **M4View**, inspect DataWeave mappings, switch flows, and toggle the synchronized XML split pane.
+
+![From GitHub XML to visual flows and DataWeave inspector](docs/demos/demo-1-github-to-canvas.gif)
+
+### 2. Browse & edit every file in the repository (`pom.xml`, MUnit, DWL, YAML)
+View, edit, create, and validate any file full-screen — changes stay in a unified multi-file browser draft with ⌘Z Undo/Redo until you review the diff and commit to a feature branch.
+
+![Browse and edit pom.xml, MUnit suites, and Mule files in a unified draft](docs/demos/demo-2-edit-and-files.gif)
+
+### 3. Open PRs browser, visual PR diff, Impact & AI Code Review + Approve
+Switch across all open pull requests from the toolbar, inspect added/modified steps on the canvas, review PR Impact (affected endpoints & missing QA properties), run an AI review with your chosen local CLI agent, and publish per-line + overall feedback or approve on your behalf.
+
+![Open PRs browser, visual diff, PR Impact, and AI Code Review workbench](docs/demos/demo-3-prs-and-ai-review.gif)
+
+### 4. Static checks, App Overview & Branches side by side
+Catch plain-text secrets and missing error handlers automatically, compare properties across environments (`qa` vs `prod`), and see which changes reached which branches at a glance.
+
+![Static checks, App Overview environment property matrix, and Branches side by side](docs/demos/demo-4-checks-and-overview.gif)
 
 ## Install
 
@@ -54,7 +81,7 @@ The viewer opens in a new tab:
 
 ### Flows
 
-Every flow, sub-flow, scope, router and error handler, with Studio's icons.
+Every flow, sub-flow, scope, router and error handler, rendered with clean-room built-in vector icons (with an optional setting to load connector icons from your own local `~/.m2` & Anypoint Studio install via the local helper).
 - **Details:** click a component to see its settings, `${...}` values for the selected environment (**Env** in the
   toolbar), and its DataWeave.
 - **Flow references:** click one to jump to its target.
@@ -83,7 +110,7 @@ shows).
 - **Connecting a new configuration:** when a drop adds a configuration of a common connector (HTTP, Database, SFTP, FTP, File, Email, JMS, VM, Salesforce, Web Service), a card asks for its connection. Each value goes into the app's property files as `${key}`, the same in each environment's file for you to change per environment; passwords and tokens become `${secure::key}` and are never written: the card says which secure keys to add. Other connectors get a note to fill the connection in the XML.
 - **MUnit test for a flow:** **MUnit test** in a flow's panel writes a starting test into the file's suite (`src/test/munit/<file>-test-suite.xml`, made when missing): every call the flow makes to another system mocked (into the flows it calls), an HTTP or API flow started with an event, and its result checked. MUnit is added to the pom when missing (munit-runner, munit-tools, the munit-maven-plugin). The mocks return empty values: fill in what each should return.
 - **Before a push:** Changes checks the branch with your changes as it checks the app, and lists only the problems your changes bring: a configuration or flow that is not there, a file that does not parse, a property read but defined nowhere or missing in an environment, a connector used without its pom dependency. Each links to where it is. It does not stop the push.
-- **Reviewing a pull request:** opened from a pull request's page, **Review** in the History bar asks Claude Code or Codex for comments on what the pull request adds or changes. Each comment is tied to its step on the canvas (marked there), can be edited, and is posted to the pull request only when you click its **Post**; **Dismiss** drops it. Posting needs a token that can comment (asked for the first time, kept for the browser session only). GitHub and GitLab take line comments only on lines in the diff: elsewhere the comment goes on the pull request, naming its line.
+- **Open PRs & AI Code Review:** click **PRs** in the toolbar to browse every open pull request on the repository (GitHub, Azure DevOps, GitLab, or Bitbucket), jump straight into its visual canvas diff, or open **Review** directly. Pick which local AI agent runs the review (Claude Code, Gemini CLI, Codex, OpenCode, or Antigravity) to generate both an overall summary and per-line findings tied to each canvas step. Edit, select/unselect, or dismiss any comment, then optionally publish per-line comments, an overall review, and your PR decision (Approve, Approve with suggestions, Request changes / Wait for author, or Reject) under your own signed-in account — nothing is posted until you click **Publish**. You can also run a pre-PR AI self-review directly from the **Changes** bar before opening a pull request.
 - **Chores in every app:** ask in Ask, for example *bump http connector to latest in all apps* or *add a correlation-ID logger to every flow in all apps*. The viewer does it without a model: **Prepare** reads each of the owner's Mule apps from its default branch and shows the change for each as a diff (apps that need none are listed apart). Each app's **Push** puts its change on a new branch of its own repository, with a link to open its pull request; stable branches never take a push. Without *in all apps*, it is this app only.
 - **Other repositories in Ask:** on a code host, type `@` (or click **+ Repo**) to tag another repository of the same owner. Its flows, properties and pom go with each question, with a map of how it and this app call each other. Use it when you know which apps a flow goes through; when you don't, the Overview's **Services** tab finds them.
 - **Changes from Ask or the Playground:** ask for a change and the answer comes as edits you can **Add to changes**; a script edited in the Playground goes back the same way. On a stable branch (main, develop, qa, prod, release/…) you first pick or name a feature branch: nothing is ever pushed to a stable branch. **Changes** lists them as diffs, copies them as a patch, or shows the branch with them on the canvas. They stay in this browser session until pushed or discarded.
@@ -221,7 +248,7 @@ To install it, you need [Python 3.8+](https://www.python.org/downloads/) and [gi
 Then run one command (the setup guide shows it, with this extension's version in it):
 
 ```bash
-curl -fsSL https://github.com/mak140430/m4view/releases/download/v0.2.16/install-helper.py | python3 -
+curl -fsSL https://github.com/mak140430/m4view/releases/download/v0.2.18/install-helper.py | python3 -
 ```
 
 On Windows: `py -c "import urllib.request as u; exec(u.urlopen('<same url>').read())"`. It downloads that release's
