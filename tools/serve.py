@@ -501,27 +501,42 @@ _STUDIO_CANVAS_MAP = {
     "core:flow-ref": "flow-reference",
     "core:choice": "choice",
     "core:scatter-gather": "scatter-gather",
-    "core:foreach": "foreach",
-    "core:parallel-foreach": "parallel-foreach",
+    "core:foreach": "for-each",
+    "core:parallel-foreach": "for-each",
     "core:try": "try",
     "core:until-successful": "until-successful",
     "core:first-successful": "first-successful",
     "core:round-robin": "round-robin",
-    "core:async": "async",
+    "core:async": "async-scope",
     "core:scheduler": "scheduler",
     "core:logger": "logger",
     "core:set-payload": "set-payload",
     "core:set-variable": "set-variable",
-    "core:remove-variable": "remove-variable",
+    "core:remove-variable": "remove-property",
     "core:raise-error": "raise-error",
     "core:error-handler": "error-handler",
     "core:on-error-continue": "on-error-continue",
     "core:on-error-propagate": "on-error-propagate",
+    "core:idempotent-message-validator": "idempotent-message-validator",
+    "apikit:*": "apikit",
+    "apikit:console": "apikit-console",
     "ee:transform": "transform",
     "ee:cache": "cache",
+    "ee:invalidate-cache": "cache-invalidate",
+    "ee:invalidate-key": "cache-invalidate-key",
     "batch:job": "batch-scope",
     "batch:step": "batch-step",
     "batch:aggregator": "batch-commit",
+    "batch:execute": "batch-execute",
+    "munit:*": "module-munit",
+    "munit:test": "munit-test",
+    "munit:set-event": "munit-set-event",
+    "munit-tools:mock-when": "munit-mock",
+    "munit-tools:assert-that": "munit-assert-that",
+    "munit-tools:assert-equals": "munit-assert-equal",
+    "munit-tools:verify-call": "munit-verify-call",
+    "munit-tools:spy": "munit-spy",
+    "munit-tools:fail": "munit-fail",
 }
 _LOCAL_STUDIO_CACHE = {"checked": False, "entries": {}, "studioCount": 0, "m2Count": 0}
 
@@ -589,7 +604,13 @@ def _local_studio_index():
             with zipfile.ZipFile(jar) as z:
                 names = set(z.namelist())
             for key, stem in _STUDIO_CANVAS_MAP.items():
-                for cand in (f"images/canvas/{stem}@2x.png", f"images/canvas/{stem}.png", f"images/canvas/{stem}.svg"):
+                for cand in (
+                    f"images/canvas/{stem}@2x.png",
+                    f"images/canvas/{stem}.png",
+                    f"images/canvas/{stem}.svg",
+                    f"images/palette/{stem}@2x.png",
+                    f"images/palette/{stem}.png",
+                ):
                     if cand in names:
                         ext = os.path.splitext(cand)[1] or ".png"
                         safe = key.replace(":", "__") + ext
@@ -828,6 +849,8 @@ def make_handler(project, runner, state, assistant=None):
                 return self._send(200, json.dumps(assistant.read_fast_hints_config()), "application/json")
             if url.path == "/api/munit/info":
                 return self._send(200, json.dumps(munit_info(project)), "application/json")
+            if url.path == "/api/schemas" and not project:
+                return self._send(200, json.dumps({"elements": {}}), "application/json")
             if url.path == "/api/local-studio-icons/pack.json":
                 return self._send(200, json.dumps(local_studio_icons_manifest(token)), "application/json")
             if url.path.startswith("/api/local-studio-icons/asset/"):

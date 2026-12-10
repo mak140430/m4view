@@ -549,10 +549,11 @@ pre.code {
 .st.indirect { color: var(--muted); }
 .tree-group { margin: 12px 6px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 button.tree-group.collapsible {
-  display: flex; align-items: center; gap: 4px; width: calc(100% - 12px);
-  padding: 2px 0; border: 0; background: transparent; text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: 4px; width: calc(100% - 12px); height: auto;
+  padding: 2px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  text-align: left; cursor: pointer; font-weight: 500;
 }
-button.tree-group.collapsible:hover { color: var(--text); }
+button.tree-group.collapsible:hover { color: var(--text); background: transparent; border: 0; }
 .tree-caret { display: inline-block; width: 10px; font-size: 10px; opacity: 0.75; }
 .details-actions .btn-danger { color: var(--del); border-color: color-mix(in srgb, var(--del) 40%, var(--border)); }
 .details-actions .btn-danger:hover { background: var(--del-soft); border-color: var(--del); }
@@ -1777,3 +1778,40 @@ textarea.dw-edit-input::selection { background: var(--accent-soft); color: trans
   font-size: 10.5px; cursor: pointer;
 }
 .prop-chip:hover { border-color: var(--accent); color: var(--text); }
+
+/* ------------------------------------------------------------ full-screen file viewer & editor */
+
+.file-view {
+  display: flex; flex-direction: column; height: 100%; min-height: 0;
+  padding: 12px 18px 16px; gap: 10px;
+}
+.file-view-head {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: none;
+  padding: 8px 12px; border-radius: 10px; background: var(--surface);
+  border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+.file-view-title {
+  display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap;
+}
+.file-view-title strong { font-size: 14px; }
+.file-view-title .mono { font-size: 11.5px; overflow-wrap: anywhere; }
+.file-view-title .st { width: auto; padding: 1px 6px; border-radius: 99px; font-size: 10px; background: var(--mod-soft); }
+.file-view-title .st.added { background: var(--add-soft); }
+.file-view-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.file-view-actions .btn-danger { color: var(--del); border-color: color-mix(in srgb, var(--del) 40%, var(--border)); }
+.file-view-actions .btn-danger:hover { background: var(--del-soft); border-color: var(--del); }
+.file-view-meta {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px; flex: none;
+  font-size: 12px;
+}
+.file-view-body {
+  display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 8px;
+}
+.file-code.src-view {
+  flex: 1; min-height: 0; max-height: none; overflow: auto;
+  padding: 10px 0; font-size: 12.5px; line-height: 1.55;
+}
+.file-edit-ta.src-edit-ta {
+  flex: 1; min-height: 400px; height: 100%; resize: none;
+  padding: 12px 14px; font-size: 12.5px; line-height: 1.55; tab-size: 2;
+}

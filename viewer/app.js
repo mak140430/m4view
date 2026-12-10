@@ -277,112 +277,115 @@ async function readProjectFile(path, p = project) {
 const escapeHtml = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
 const highlightFor = (path) => (/\.(xml|xsd|wsdl|svg)$/i.test(path) ? highlightXml : escapeHtml);
 
-/** Any file of this version (XML, DWL, YAML, JSON, pom.xml, README, pipelines, test fixtures, etc.) — viewable and editable on a feature branch. */
-function renderSourcePanel(path, line, ctx) {
-  const curProject = project;
+/** Full-screen file viewer & editor in #main for ANY non-flow file (pom.xml, MUnit suites, YAML, JSON, DWL, README, CI, etc.). */
+function renderSourceRoute(s) {
+  const path = s.src;
+  const line = +s.L || 0;
+  const autoEdit = autoEditSourcePath === path;
+  autoEditSourcePath = null;
+
+  leaveCanvas();
+  $('xml').hidden = true;
+  $('panel').hidden = true;
+  $('panel-resize').hidden = true;
+  document.body.classList.remove('panel-wide');
+  if (diff) renderDiffTree(null, null);
+  else renderTree(null, null);
+
+  const main = $('main');
+  const fileName = path.split('/').pop();
   const isXml = /\.xml$/i.test(path);
   const isMunit = path.startsWith('src/test/munit/') && isXml;
+  const isDwl = path.startsWith(RES_DIR) && path.endsWith('.dwl');
+  const dwlRel = isDwl ? path.slice(RES_DIR.length) : null;
   const highlight = highlightFor(path);
-  const sectionBody = h('section.details-section');
+
+  const backTarget = hasFile(s.file) ? s.file : defaultFile();
+  const backBtn = backTarget
+    ? h('button.file-view-back', {
+      type: 'button',
+      title: `Back to ${backTarget.replace(MULE_DIR, '')}`,
+      onclick: () => writeHash({ file: backTarget, flow: s.flow || null }, true),
+    }, '← Flows')
+    : null;
+
+  const actions = h('div.file-view-actions');
   const munitOut = h('div.munit-run-out', { hidden: true });
-  const actions = h('div.details-actions');
+  const bodyWrap = h('div.file-view-body');
+
+  // Diff mode: show full-width line-by-line / split diff for this file in #main
+  if (diff) {
+    const before = diff.base?.texts?.get(path) ?? null;
+    const after = diff.head?.texts?.get(path) ?? null;
+    const state = before == null ? 'added' : after == null ? 'removed' : before !== after ? 'changed' : null;
+    if (s.rev === CHANGES && canEdit() && after != null && !isBinaryPath(path)) {
+      actions.append(h('button.fh-btn-primary', {
+        type: 'button',
+        onclick: () => {
+          autoEditSourcePath = path;
+          const targetAt = s.ref && s.ref !== log.branches?.current ? s.ref : null;
+          writeHash({ file: backTarget, flow: s.flow, rev: null, at: targetAt, src: path }, true);
+        },
+      }, 'Edit file'));
+    }
+    const diffBody = before === after
+      ? h('div.empty-state', 'No changes to this file in this comparison.')
+      : diffView(before ?? '', after ?? '', highlight, 1, 1, path);
+    bodyWrap.replaceChildren(
+      state ? h(`div.diff-status.${state}`, h('b', state === 'added' ? 'Added' : state === 'removed' ? 'Removed' : 'Changed')) : null,
+      diffBody);
+    main.replaceChildren(h('div.file-view',
+      h('div.file-view-head',
+        backBtn,
+        h('div.file-view-title',
+          h('strong', fileName),
+          h('span.muted.mono', path)),
+        h('span.spacer'),
+        actions),
+      bodyWrap));
+    main.scrollTop = 0;
+    return;
+  }
+
+  // Live / branch mode: full-screen code viewer & editor in #main
+  const curProject = project;
+  const editable = canEdit();
+  const draft = activeEditStore();
+  const draftEntry = draft?.has(path) ? draft.list().find((f) => f.path === path) : null;
   let loadedText = cachedProjectFile(path, curProject);
   let binary = isBinaryPath(path);
 
-  const editBtn = ctx.onEditFile ? h('button', { type: 'button', hidden: true }, 'Edit file') : null;
-  const delBtn = ctx.onEditFile && canDeleteOnCurrentBranch()
+  const editBtn = editable ? h('button.fh-btn-primary', { type: 'button', hidden: true }, 'Edit file') : null;
+  const saveBtn = editable ? h('button.fh-btn-primary', { type: 'button', hidden: true }, 'Save draft (⌘S)') : null;
+  const cancelBtn = editable ? h('button.fh-btn-secondary', { type: 'button', hidden: true }, 'Cancel') : null;
+  const playBtn = isDwl
+    ? h('button', {
+      type: 'button',
+      onclick: () => openPlayground(cachedProjectFile(path, project) ?? loadedText ?? '', { name: fileName, source: { path } }),
+    }, 'Playground')
+    : null;
+  const askBtn = h('button', { type: 'button', onclick: () => ask?.about() }, 'Ask');
+  const delBtn = editable && canDeleteOnCurrentBranch(s)
     ? h('button.btn-danger', { type: 'button', hidden: true, onclick: () => deleteSourceFile(path, delBtn) }, 'Delete file')
     : null;
+
+  if (saveBtn) actions.append(saveBtn);
+  if (cancelBtn) actions.append(cancelBtn);
   if (editBtn) actions.append(editBtn);
-  if (delBtn) actions.append(delBtn);
-
-  const MAX_RENDER_LINES = 3000;
-  const showReadOnly = (cur) => {
-    const allLines = cur.split('\n');
-    const makeRow = (l, i) => h(`div.src-line${i + 1 === line ? '.hl' : ''}`, { dataset: { n: i + 1 } }, h('code', { html: highlight(l) || ' ' }));
-    const truncated = allLines.length > MAX_RENDER_LINES && !(line > MAX_RENDER_LINES);
-    const shown = truncated ? allLines.slice(0, MAX_RENDER_LINES) : allLines;
-    const body = h('div.src-view.mono', shown.map(makeRow));
-    if (truncated) {
-      const more = h('button.text-diff-more', {
-        type: 'button',
-        onclick: () => { more.replaceWith(...allLines.slice(MAX_RENDER_LINES).map((l, idx) => makeRow(l, MAX_RENDER_LINES + idx))); },
-      }, `Show remaining ${allLines.length - MAX_RENDER_LINES} lines`);
-      body.append(more);
-    }
-    setTimeout(() => body.querySelector('.hl')?.scrollIntoView({ block: 'center' }));
-    sectionBody.replaceChildren(body);
-  };
-
-  const openEditor = () => {
-    if (binary || loadedText == null) return;
-    const cur = cachedProjectFile(path, project) ?? loadedText;
-    const crlf = /\r\n/.test(cur);
-    const ta = h('textarea.src-edit-ta.mono', { spellcheck: 'false', 'aria-label': `Edit ${path}` }, lf(cur));
-    const errEl = h('p.notice', { hidden: true });
-    const save = async () => {
-      const next = crlf ? ta.value.replace(/\r?\n/g, '\r\n') : ta.value;
-      if (isXml) {
-        const bad = parseError(next);
-        if (bad) { errEl.textContent = `XML error: ${bad}`; errEl.hidden = false; return; }
-      } else if (/\.json$/i.test(path)) {
-        try { JSON.parse(next); } catch (e) { errEl.textContent = `JSON error: ${e.message}`; errEl.hidden = false; return; }
-      }
-      errEl.hidden = true;
-      await saveSourceFile(path, next, saveBtn);
-    };
-    const saveBtn = h('button.fh-btn-primary', { type: 'button', onclick: save }, 'Save draft (⌘S)');
-    ta.onkeydown = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
-    sectionBody.replaceChildren(
-      errEl,
-      ta,
-      h('div.inline-dw-actions', saveBtn, h('button.fh-btn-secondary', { type: 'button', onclick: () => showReadOnly(cur) }, 'Cancel')));
-    ta.focus();
-  };
-
-  if (editBtn) editBtn.onclick = openEditor;
-
-  const readyText = (cur) => {
-    if (isBinaryText(cur)) {
-      binary = true;
-      sectionBody.replaceChildren(h('p.muted', 'Binary file — text preview and editing aren’t available.'));
-      return;
-    }
-    loadedText = cur;
-    if (editBtn) editBtn.hidden = false;
-    if (delBtn) delBtn.hidden = false;
-    showReadOnly(cur);
-    if (ctx.autoEdit) setTimeout(openEditor, 0);
-  };
-
-  if (binary) {
-    sectionBody.replaceChildren(h('p.muted', 'Binary file — text preview and editing aren’t available.'));
-  } else if (loadedText !== undefined) {
-    readyText(loadedText);
-  } else {
-    sectionBody.replaceChildren(h('p.muted', `Loading ${path.split('/').pop()}…`));
-    readProjectFile(path, curProject).then((text) => {
-      if (project !== curProject || readHash().src !== path) return;
-      readyText(text ?? '');
-    }).catch((e) => {
-      if (project !== curProject || readHash().src !== path) return;
-      sectionBody.replaceChildren(h('p.notice', `Could not read ${path}: ${e.message}`));
-    });
-  }
-
+  if (playBtn) actions.append(playBtn);
   if (isMunit && helperServer) {
     const runBtn = h('button', { type: 'button', hidden: true }, '▶ Run MUnit');
     runBtn.onclick = async () => {
       runBtn.disabled = true;
       munitOut.hidden = false;
-      munitOut.replaceChildren(h('p.muted', `Running mvn test -Dmunit.test=${path.split('/').pop()}…`));
+      munitOut.replaceChildren(h('p.muted', `Running mvn test -Dmunit.test=${fileName}…`));
       try {
-        const s = typeof helperServer === 'function' ? await helperServer() : helperServer;
-        if (!s) throw new Error('Local helper not running.');
-        const r = await fetch(`${s.base}/api/munit/run`, {
+        const srv = typeof helperServer === 'function' ? await helperServer() : helperServer;
+        if (!srv) throw new Error('Local helper not running.');
+        const r = await fetch(`${srv.base}/api/munit/run`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...(s.token ? { 'X-MFV-Token': s.token } : {}) },
-          body: JSON.stringify({ suite: path.split('/').pop() }),
+          headers: { 'Content-Type': 'application/json', ...(srv.token ? { 'X-MFV-Token': srv.token } : {}) },
+          body: JSON.stringify({ suite: fileName }),
         });
         const j = await r.json();
         munitOut.replaceChildren(
@@ -397,47 +400,131 @@ function renderSourcePanel(path, line, ctx) {
     actions.append(runBtn);
     (async () => {
       try {
-        const s = typeof helperServer === 'function' ? await helperServer() : helperServer;
-        if (!s) return;
-        const r = await fetch(`${s.base}/api/munit/info`, { headers: s.token ? { 'X-MFV-Token': s.token } : {} });
+        const srv = typeof helperServer === 'function' ? await helperServer() : helperServer;
+        if (!srv) return;
+        const r = await fetch(`${srv.base}/api/munit/info`, { headers: srv.token ? { 'X-MFV-Token': srv.token } : {} });
         const j = await r.json();
         if (j?.available) runBtn.hidden = false;
       } catch { /* helper/mvn absent */ }
     })();
   }
+  actions.append(askBtn);
+  if (delBtn) actions.append(delBtn);
 
-  return h('div.details',
-    header(icons.url('core:flow'), path.split('/').pop(), path, ctx),
-    actions,
-    munitOut,
-    sectionBody);
-}
-
-/** Diff view in the side panel for any changed non-Mule file (pom.xml, README.md, MUnit, test fixtures, CI configs, etc.). */
-function renderSourceDiff(path, ctx) {
-  const before = diff?.base?.texts?.get(path) ?? null;
-  const after = diff?.head?.texts?.get(path) ?? null;
-  const state = before == null ? 'added' : after == null ? 'removed' : before !== after ? 'changed' : null;
-  const s = readHash();
-  const canEditDraft = s.rev === CHANGES && canEdit() && after != null && !isBinaryPath(path);
-  const actions = canEditDraft
-    ? h('div.details-actions', h('button', {
-      type: 'button',
-      onclick: () => {
-        autoEditSourcePath = path;
-        const targetAt = s.ref && s.ref !== log.branches?.current ? s.ref : null;
-        writeHash({ file: s.file, flow: s.flow, rev: null, at: targetAt, src: path }, true);
-      },
-    }, 'Edit file'))
+  const dwlUsers = dwlRel ? (curProject.dwlUsers?.get(dwlRel) || []) : [];
+  const dwlBar = dwlUsers.length
+    ? h('div.file-view-meta',
+      h('span.muted', 'Used by: '),
+      ...dwlUsers.slice(0, 12).map((u) => h('a.chip', {
+        onclick: () => navigate(u.flow.name, u.processor.id),
+      }, `${u.flow.name} · ${u.processor.label || u.label}`)))
     : null;
-  const body = before === after
-    ? h('p.muted', 'No changes in this comparison.')
-    : diffView(before ?? '', after ?? '', highlightFor(path), 1, 1, path);
-  return h('div.details',
-    header(icons.url('core:flow'), path.split('/').pop(), path, ctx),
-    state ? h(`div.diff-status.${state}`, h('b', state === 'added' ? 'Added' : state === 'removed' ? 'Removed' : 'Changed')) : null,
-    actions,
-    h('section.details-section', body));
+
+  const setEditingUi = (on) => {
+    if (editBtn) editBtn.hidden = on || binary || loadedText == null;
+    if (saveBtn) saveBtn.hidden = !on;
+    if (cancelBtn) cancelBtn.hidden = !on;
+    if (delBtn) delBtn.hidden = on || binary || loadedText == null;
+  };
+
+  const MAX_RENDER_LINES = 3000;
+  const showReadOnly = (cur) => {
+    setEditingUi(false);
+    const allLines = cur.split('\n');
+    const makeRow = (l, i) => h(`div.src-line${i + 1 === line ? '.hl' : ''}`, { dataset: { n: i + 1 } }, h('code', { html: highlight(l) || ' ' }));
+    const truncated = allLines.length > MAX_RENDER_LINES && !(line > MAX_RENDER_LINES);
+    const shown = truncated ? allLines.slice(0, MAX_RENDER_LINES) : allLines;
+    const codeView = h('div.src-view.file-code.mono', {
+      title: editable ? 'Double-click to edit' : '',
+      ondblclick: () => { if (editable && !binary) openEditor(); },
+    }, shown.map(makeRow));
+    if (truncated) {
+      const more = h('button.text-diff-more', {
+        type: 'button',
+        onclick: () => { more.replaceWith(...allLines.slice(MAX_RENDER_LINES).map((l, idx) => makeRow(l, MAX_RENDER_LINES + idx))); },
+      }, `Show remaining ${allLines.length - MAX_RENDER_LINES} lines`);
+      codeView.append(more);
+    }
+    setTimeout(() => codeView.querySelector('.hl')?.scrollIntoView({ block: 'center' }));
+    bodyWrap.replaceChildren(codeView);
+  };
+
+  const openEditor = () => {
+    if (binary || loadedText == null) return;
+    setEditingUi(true);
+    const cur = cachedProjectFile(path, project) ?? loadedText;
+    const crlf = /\r\n/.test(cur);
+    const ta = h('textarea.src-edit-ta.file-edit-ta.mono', { spellcheck: 'false', 'aria-label': `Edit ${path}` }, lf(cur));
+    const errEl = h('p.notice', { hidden: true });
+    const save = async () => {
+      const next = crlf ? ta.value.replace(/\r?\n/g, '\r\n') : ta.value;
+      if (isXml) {
+        const bad = parseError(next);
+        if (bad) { errEl.textContent = `XML error: ${bad}`; errEl.hidden = false; return; }
+      } else if (/\.json$/i.test(path)) {
+        try { JSON.parse(next); } catch (e) { errEl.textContent = `JSON error: ${e.message}`; errEl.hidden = false; return; }
+      }
+      errEl.hidden = true;
+      await saveSourceFile(path, next, saveBtn);
+    };
+    if (saveBtn) saveBtn.onclick = save;
+    if (cancelBtn) cancelBtn.onclick = () => showReadOnly(cur);
+    ta.onkeydown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+      if (e.key === 'Tab' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        ta.value = `${ta.value.slice(0, start)}  ${ta.value.slice(end)}`;
+        ta.selectionStart = ta.selectionEnd = start + 2;
+      }
+    };
+    bodyWrap.replaceChildren(errEl, ta);
+    ta.focus();
+  };
+
+  if (editBtn) editBtn.onclick = openEditor;
+
+  const readyText = (cur) => {
+    if (isBinaryText(cur)) {
+      binary = true;
+      setEditingUi(false);
+      bodyWrap.replaceChildren(h('div.empty-state', 'Binary file — text preview and editing aren’t available.'));
+      return;
+    }
+    loadedText = cur;
+    showReadOnly(cur);
+    if (autoEdit) setTimeout(openEditor, 0);
+  };
+
+  if (binary) {
+    bodyWrap.replaceChildren(h('div.empty-state', 'Binary file — text preview and editing aren’t available.'));
+  } else if (loadedText !== undefined) {
+    readyText(loadedText);
+  } else {
+    bodyWrap.replaceChildren(h('div.empty-state', `Loading ${fileName}…`));
+    readProjectFile(path, curProject).then((text) => {
+      if (project !== curProject || readHash().src !== path) return;
+      readyText(text ?? '');
+    }).catch((e) => {
+      if (project !== curProject || readHash().src !== path) return;
+      bodyWrap.replaceChildren(h('p.notice', `Could not read ${path}: ${e.message}`));
+    });
+  }
+
+  main.replaceChildren(h('div.file-view',
+    h('div.file-view-head',
+      backBtn,
+      h('div.file-view-title',
+        h('strong', fileName),
+        draftEntry ? h(`span.st.${draftEntry.before == null ? 'added' : 'changed'}`, draftEntry.before == null ? 'NEW' : 'MODIFIED') : null,
+        h('span.muted.mono', path)),
+      h('span.spacer'),
+      actions),
+    dwlBar,
+    munitOut,
+    bodyWrap));
+  main.scrollTop = 0;
 }
 
 /** The details panel over the whole window and back (for DataWeave work, side by side). */
@@ -578,7 +665,8 @@ async function drawRoute() {
   $('checks-toggle').classList.toggle('active', !!s.checks);
   $('play-toggle').classList.toggle('active', !!s.play);
   // the canvas takes connectors dropped on it: the working copy, or the branch with its kept changes
-  const canvasView = !s.changes && !(s.merge && mergeOf(s)) && !s.grid && !s.search && !s.app && !s.checks && !s.play && !(s.trace && project.flows.has(s.trace));
+  const hasSrcRoute = Boolean(s.src && (diff ? (diff.base.texts.has(s.src) || diff.head.texts.has(s.src) || hasProjectFile(s.src)) : hasProjectFile(s.src)));
+  const canvasView = !hasSrcRoute && !s.changes && !(s.merge && mergeOf(s)) && !s.grid && !s.search && !s.app && !s.checks && !s.play && !(s.trace && project.flows.has(s.trace));
   paintConnectors(canvasView && (!rev || rev === CHANGES) && (!at || !isSha(at)));
   if (s.impact && rev) return renderImpactRoute();
   if (s.review && isPrView(s)) return renderReviewRoute(s);
@@ -592,6 +680,7 @@ async function drawRoute() {
   if (s.checks) return renderChecksRoute();
   if (s.trace && project.flows.has(s.trace)) return renderTraceRoute(s);
   if (s.play) return renderPlayView();
+  if (hasSrcRoute) return renderSourceRoute(s);
   const file = hasFile(s.file) ? s.file : defaultFile();
   // a diff draws every changed file on one page; otherwise the canvas is one file
   const fileChanged = (diff ? 'diff' : file) !== rendered.canvas;
@@ -1677,11 +1766,7 @@ function renderPanel(s) {
     };
   }
   let content = null;
-  if (s.src && (diff ? (diff.base.texts.has(s.src) || diff.head.texts.has(s.src) || hasProjectFile(s.src)) : hasProjectFile(s.src))) {
-    const autoEdit = autoEditSourcePath === s.src;
-    autoEditSourcePath = null;
-    content = diff ? renderSourceDiff(s.src, ctx) : renderSourcePanel(s.src, +s.L || 0, { ...ctx, autoEdit });
-  } else if (s.lib) content = renderLibraryPanel(s, ctx);
+  if (s.lib) content = renderLibraryPanel(s, ctx);
   else if (s.dwl) content = diff ? renderDwlDiff(s.dwl, ctx) : renderDwlDetails(s.dwl, ctx);
   else if (s.props && diff) content = renderPropertiesDiff(s.props, ctx);
   else if (s.sel) {
@@ -1858,31 +1943,30 @@ function renderTree(currentFile, currentFlow) {
     ...brokenMuleFiles.map((p) =>
       h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
         title: `${p} (XML parse error — click to edit)`,
-        onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
+        onclick: () => writeHash({ file: currentFile || s.file, src: p }, true),
       }, badgeFor(p), h('span.st.removed', { title: 'XML parse error' }, '!'), p.replace(MULE_DIR, ''))),
     ...renderGroup('munit', `MUnit suites (${project.tests.length})`, munitFiles.map((p) =>
       h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
         title: p,
-        onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
+        onclick: () => writeHash({ file: currentFile || s.file, src: p }, true),
       }, badgeFor(p), p.replace(/^src\/test\/munit\//, '')))),
     ...renderGroup('resources', `Resources (${resFiles.length})`, resFiles.map((p) => {
-      const isDwl = p.endsWith('.dwl');
       const resRel = p.replace(/^src\/main\/resources\//, '');
-      const active = isDwl ? (s.dwl === resRel || s.src === p) : s.src === p;
+      const active = s.src === p || (p.endsWith('.dwl') && s.dwl === resRel);
       return h(`a.tree-file-name.other${active ? '.active' : ''}`, {
         title: p,
-        onclick: () => (isDwl ? openDwl(resRel) : writeHash({ file: currentFile, flow: currentFlow, src: p }, true)),
+        onclick: () => writeHash({ file: currentFile || s.file, src: p }, true),
       }, badgeFor(p), resRel);
     })),
     ...renderGroup('test-resources', `Test resources (${testResFiles.length})`, testResFiles.map((p) =>
       h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
         title: p,
-        onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
+        onclick: () => writeHash({ file: currentFile || s.file, src: p }, true),
       }, badgeFor(p), p.replace(/^src\/test\/resources\//, '')))),
     ...renderGroup('project', `Project files (${otherFiles.length})`, otherFiles.map((p) =>
       h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
         title: p,
-        onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
+        onclick: () => writeHash({ file: currentFile || s.file, src: p }, true),
       }, badgeFor(p), p))),
     ...textHits(q));
 }
@@ -4025,16 +4109,30 @@ async function loadLocalIcons(activate = true) {
   localIconError = '';
   if (!helperServer) return false;
   try {
-    const srv = typeof helperServer === 'function' ? await helperServer() : helperServer;
+    let srv = typeof helperServer === 'function' ? await helperServer() : helperServer;
     if (!srv || typeof srv.base !== 'string') {
       localIconError = 'Local helper is not running yet — install/start it to read ~/.m2.';
       connPanel?.refresh(connectorsUsed());
       return false;
     }
-    const iconBase = new URL(`${srv.base || ''}/api/local-studio-icons/`, location.href);
-    const ok = icons.packs.has('local-studio') || await icons.loadPack('local-studio', iconBase, {
-      headers: srv.token ? { 'X-MFV-Token': srv.token } : {},
-    });
+    helperAvailable = true;
+    let ok = icons.packs.has('local-studio');
+    if (!ok) {
+      const iconBase = new URL(`${srv.base || ''}/api/local-studio-icons/`, location.href);
+      ok = await icons.loadPack('local-studio', iconBase, {
+        headers: srv.token ? { 'X-MFV-Token': srv.token } : {},
+      });
+      if (!ok && typeof helperServer === 'function') {
+        // Helper may have idled out or been restarted — reconnect once cleanly.
+        srv = await helperServer(true);
+        if (srv && typeof srv.base === 'string') {
+          const retryBase = new URL(`${srv.base || ''}/api/local-studio-icons/`, location.href);
+          ok = await icons.loadPack('local-studio', retryBase, {
+            headers: srv.token ? { 'X-MFV-Token': srv.token } : {},
+          });
+        }
+      }
+    }
     if (!ok) {
       localIconError = 'No connector JARs found in ~/.m2 or local Studio — using default icons.';
       connPanel?.refresh(connectorsUsed());
@@ -4389,6 +4487,11 @@ function setupControls() {
   packSelect.onchange = () => {
     icons.use(packSelect.value);
     prefs.set('icons', packSelect.value);
+    try {
+      if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
+        chrome.storage.sync.set({ localStudioIcons: packSelect.value === 'local-studio' }).catch(() => {});
+      }
+    } catch { /* non-extension mode */ }
     rerender();
     connPanel?.refresh(connectorsUsed());
   };
@@ -4521,7 +4624,7 @@ async function open(a) {
   project = live;
   diff = null;
   activeSchemas = { ...baseSchemas };
-  // Live ~/.m2 introspection via local helper: merges pinned & custom/private org connector schemas on top of bundled catalog
+  // Live ~/.m2 introspection & opt-in local Studio/~/.m2 icon loader via local helper
   helperAvailable = false;
   if (helperServer) {
     (async () => {
@@ -4530,23 +4633,30 @@ async function open(a) {
         helperAvailable = !!(srv && typeof srv.base === 'string');
         if (connPanel && !connPanel.el.hidden) connPanel.refresh(connectorsUsed());
         if (!helperAvailable) return;
-        const r = await fetch(`${srv.base}/api/schemas`, { headers: srv.token ? { 'X-MFV-Token': srv.token } : {} });
-        if (!r.ok) return;
-        const j = await r.json();
-        if (j?.elements && Object.keys(j.elements).length) {
-          activeSchemas = { ...baseSchemas, ...j.elements };
-          if (readHash().sel) renderPanel(readHash());
-        }
-        // Opt-in local ~/.m2 & Anypoint Studio icon loader (OFF by default; reads user's own local JARs)
-        let wantLocalStudio = prefs.get('icons') === 'local-studio';
-        try {
-          if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
-            const st = await chrome.storage.sync.get({ localStudioIcons: false });
-            wantLocalStudio = !!st.localStudioIcons;
-          }
-        } catch { /* non-extension dev mode */ }
-        if (wantLocalStudio) await loadLocalIcons(true);
-      } catch { /* helper/schemas optional */ }
+        // Run local icon loading and local schema introspection independently so a 404/empty /api/schemas on remote repos never blocks icons!
+        const iconsTask = (async () => {
+          let wantLocalStudio = prefs.get('icons') === 'local-studio';
+          try {
+            if (typeof chrome !== 'undefined' && chrome.storage?.sync) {
+              const st = await chrome.storage.sync.get({ localStudioIcons: false });
+              wantLocalStudio = !!st.localStudioIcons;
+            }
+          } catch { /* non-extension dev mode */ }
+          if (wantLocalStudio) await loadLocalIcons(true);
+        })();
+        const schemasTask = (async () => {
+          try {
+            const r = await fetch(`${srv.base}/api/schemas`, { headers: srv.token ? { 'X-MFV-Token': srv.token } : {} });
+            if (!r.ok) return;
+            const j = await r.json();
+            if (j?.elements && Object.keys(j.elements).length) {
+              activeSchemas = { ...baseSchemas, ...j.elements };
+              if (readHash().sel) renderPanel(readHash());
+            }
+          } catch { /* optional */ }
+        })();
+        await Promise.allSettled([iconsTask, schemasTask]);
+      } catch { /* helper optional */ }
     })();
   }
   projectsAt.clear();
