@@ -6,7 +6,7 @@ import { renderConfig, MOVE_DRAG_TYPE } from '../src/core/render.js';
 import { renderDetails, renderDwlDetails, DELETABLE_KINDS, MOVABLE_KINDS } from '../src/core/details.js';
 import { diffProjects, resourcePath, sameElement, elementIdent, isChange, sidesOf, sideText } from '../src/core/diff.js';
 import { highlightXml } from '../src/core/dataweave.js';
-import { renderDiffDetails, renderDwlDiff, renderPropertiesDiff } from '../src/core/diff-details.js';
+import { renderDiffDetails, renderDwlDiff, renderPropertiesDiff, diffView } from '../src/core/diff-details.js';
 import { h, installTooltips } from '../src/core/dom.js';
 import { xmlPane } from '../src/core/xml-pane.js';
 import { FileVersions } from '../src/core/element-history.js';
@@ -237,29 +237,91 @@ function openProps(path) {
   writeHash({ file: s.file, flow: s.flow, props: path }, true);
 }
 
-/** Any file of this version (a property file, pom.xml, .dwl, or MUnit suite) — viewable and editable on a feature branch. */
+const OS_JUNK = /(^|\/)(\.DS_Store|Thumbs\.db)$/i;
+const BINARY_EXT = /\.(png|jpe?g|gif|webp|ico|bmp|tiff?|pdf|jar|zip|gz|tgz|tar|7z|rar|jks|p12|pfx|keystore|truststore|der|class|exe|dll|so|dylib|woff2?|ttf|otf|eot|mp3|mp4|mov|avi|wav|ogg|bin|wasm)$/i;
+const extraTexts = new WeakMap();   // Project -> Map<path, string> for files loaded lazily on click
+
+const isBinaryPath = (p) => BINARY_EXT.test(p || '');
+const isBinaryText = (t) => typeof t === 'string' && t.slice(0, 8192).includes('\0');
+
+/** Every file path in the project (eagerly loaded + lazy repo files), excluding OS metadata junk. */
+function allProjectPaths(p = project) {
+  if (!p) return [];
+  const seen = new Set();
+  for (const path of p.allPaths || []) if (path && !OS_JUNK.test(path)) seen.add(path);
+  for (const path of p.texts?.keys() || []) if (path && !OS_JUNK.test(path)) seen.add(path);
+  return [...seen].sort();
+}
+
+function hasProjectFile(path, p = project) {
+  return Boolean(path && !OS_JUNK.test(path) && (p?.texts?.has(path) || p?.allPaths?.includes(path)));
+}
+
+function cachedProjectFile(path, p = project) {
+  if (p?.texts?.has(path)) return p.texts.get(path);
+  return extraTexts.get(p)?.get(path);
+}
+
+async function readProjectFile(path, p = project) {
+  if (!p) return null;
+  if (p.texts?.has(path)) return p.texts.get(path);
+  const map = extraTexts.get(p);
+  if (map?.has(path)) return map.get(path);
+  if (!p.read) return null;
+  const text = await p.read(path);
+  if (!extraTexts.has(p)) extraTexts.set(p, new Map());
+  extraTexts.get(p).set(path, text);
+  return text;
+}
+
+const escapeHtml = (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+const highlightFor = (path) => (/\.(xml|xsd|wsdl|svg)$/i.test(path) ? highlightXml : escapeHtml);
+
+/** Any file of this version (XML, DWL, YAML, JSON, pom.xml, README, pipelines, test fixtures, etc.) — viewable and editable on a feature branch. */
 function renderSourcePanel(path, line, ctx) {
-  const text = project.texts.get(path) ?? '';
+  const curProject = project;
   const isXml = /\.xml$/i.test(path);
   const isMunit = path.startsWith('src/test/munit/') && isXml;
-  const highlight = isXml ? highlightXml : (t) => t.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+  const highlight = highlightFor(path);
   const sectionBody = h('section.details-section');
   const munitOut = h('div.munit-run-out', { hidden: true });
   const actions = h('div.details-actions');
+  let loadedText = cachedProjectFile(path, curProject);
+  let binary = isBinaryPath(path);
 
+  const editBtn = ctx.onEditFile ? h('button', { type: 'button', hidden: true }, 'Edit file') : null;
+  const delBtn = ctx.onEditFile && canDeleteOnCurrentBranch()
+    ? h('button.btn-danger', { type: 'button', hidden: true, onclick: () => deleteSourceFile(path, delBtn) }, 'Delete file')
+    : null;
+  if (editBtn) actions.append(editBtn);
+  if (delBtn) actions.append(delBtn);
+
+  const MAX_RENDER_LINES = 3000;
   const showReadOnly = (cur) => {
-    const rows = cur.split('\n').map((l, i) => h(`div.src-line${i + 1 === line ? '.hl' : ''}`, { dataset: { n: i + 1 } }, h('code', { html: highlight(l) || ' ' })));
-    const body = h('div.src-view.mono', rows);
+    const allLines = cur.split('\n');
+    const makeRow = (l, i) => h(`div.src-line${i + 1 === line ? '.hl' : ''}`, { dataset: { n: i + 1 } }, h('code', { html: highlight(l) || ' ' }));
+    const truncated = allLines.length > MAX_RENDER_LINES && !(line > MAX_RENDER_LINES);
+    const shown = truncated ? allLines.slice(0, MAX_RENDER_LINES) : allLines;
+    const body = h('div.src-view.mono', shown.map(makeRow));
+    if (truncated) {
+      const more = h('button.text-diff-more', {
+        type: 'button',
+        onclick: () => { more.replaceWith(...allLines.slice(MAX_RENDER_LINES).map((l, idx) => makeRow(l, MAX_RENDER_LINES + idx))); },
+      }, `Show remaining ${allLines.length - MAX_RENDER_LINES} lines`);
+      body.append(more);
+    }
     setTimeout(() => body.querySelector('.hl')?.scrollIntoView({ block: 'center' }));
     sectionBody.replaceChildren(body);
   };
 
   const openEditor = () => {
-    const cur = project.texts.get(path) ?? text;
-    const ta = h('textarea.src-edit-ta.mono', { spellcheck: 'false', 'aria-label': `Edit ${path}` }, cur);
+    if (binary || loadedText == null) return;
+    const cur = cachedProjectFile(path, project) ?? loadedText;
+    const crlf = /\r\n/.test(cur);
+    const ta = h('textarea.src-edit-ta.mono', { spellcheck: 'false', 'aria-label': `Edit ${path}` }, lf(cur));
     const errEl = h('p.notice', { hidden: true });
     const save = async () => {
-      const next = ta.value;
+      const next = crlf ? ta.value.replace(/\r?\n/g, '\r\n') : ta.value;
       if (isXml) {
         const bad = parseError(next);
         if (bad) { errEl.textContent = `XML error: ${bad}`; errEl.hidden = false; return; }
@@ -278,9 +340,36 @@ function renderSourcePanel(path, line, ctx) {
     ta.focus();
   };
 
-  if (ctx.onEditFile) {
-    actions.append(h('button', { type: 'button', onclick: openEditor }, 'Edit file'));
+  if (editBtn) editBtn.onclick = openEditor;
+
+  const readyText = (cur) => {
+    if (isBinaryText(cur)) {
+      binary = true;
+      sectionBody.replaceChildren(h('p.muted', 'Binary file — text preview and editing aren’t available.'));
+      return;
+    }
+    loadedText = cur;
+    if (editBtn) editBtn.hidden = false;
+    if (delBtn) delBtn.hidden = false;
+    showReadOnly(cur);
+    if (ctx.autoEdit) setTimeout(openEditor, 0);
+  };
+
+  if (binary) {
+    sectionBody.replaceChildren(h('p.muted', 'Binary file — text preview and editing aren’t available.'));
+  } else if (loadedText !== undefined) {
+    readyText(loadedText);
+  } else {
+    sectionBody.replaceChildren(h('p.muted', `Loading ${path.split('/').pop()}…`));
+    readProjectFile(path, curProject).then((text) => {
+      if (project !== curProject || readHash().src !== path) return;
+      readyText(text ?? '');
+    }).catch((e) => {
+      if (project !== curProject || readHash().src !== path) return;
+      sectionBody.replaceChildren(h('p.notice', `Could not read ${path}: ${e.message}`));
+    });
   }
+
   if (isMunit && helperServer) {
     const runBtn = h('button', { type: 'button', hidden: true }, '▶ Run MUnit');
     runBtn.onclick = async () => {
@@ -317,14 +406,38 @@ function renderSourcePanel(path, line, ctx) {
     })();
   }
 
-  showReadOnly(text);
-  const el = h('div.details',
+  return h('div.details',
     header(icons.url('core:flow'), path.split('/').pop(), path, ctx),
-    actions.childNodes.length ? actions : null,
+    actions,
     munitOut,
     sectionBody);
-  if (ctx.autoEdit) setTimeout(openEditor, 0);
-  return el;
+}
+
+/** Diff view in the side panel for any changed non-Mule file (pom.xml, README.md, MUnit, test fixtures, CI configs, etc.). */
+function renderSourceDiff(path, ctx) {
+  const before = diff?.base?.texts?.get(path) ?? null;
+  const after = diff?.head?.texts?.get(path) ?? null;
+  const state = before == null ? 'added' : after == null ? 'removed' : before !== after ? 'changed' : null;
+  const s = readHash();
+  const canEditDraft = s.rev === CHANGES && canEdit() && after != null && !isBinaryPath(path);
+  const actions = canEditDraft
+    ? h('div.details-actions', h('button', {
+      type: 'button',
+      onclick: () => {
+        autoEditSourcePath = path;
+        const targetAt = s.ref && s.ref !== log.branches?.current ? s.ref : null;
+        writeHash({ file: s.file, flow: s.flow, rev: null, at: targetAt, src: path }, true);
+      },
+    }, 'Edit file'))
+    : null;
+  const body = before === after
+    ? h('p.muted', 'No changes in this comparison.')
+    : diffView(before ?? '', after ?? '', highlightFor(path), 1, 1, path);
+  return h('div.details',
+    header(icons.url('core:flow'), path.split('/').pop(), path, ctx),
+    state ? h(`div.diff-status.${state}`, h('b', state === 'added' ? 'Added' : state === 'removed' ? 'Removed' : 'Changed')) : null,
+    actions,
+    h('section.details-section', body));
 }
 
 /** The details panel over the whole window and back (for DataWeave work, side by side). */
@@ -562,8 +675,14 @@ async function loadDiff(rev, base, vs, s = {}) {
     // the branch with the changes kept here, compared with the branch (incremental rebuild: re-parses only edited files)
     const branch = ref || log.branches?.current || '';
     const tip = startOf(branch);
-    const texts = new Map(changesFor(branch).list().map((f) => [f.path, f.after]));
-    const older = tip ? await projectAt(tip) : live;
+    const list = changesFor(branch).list();
+    const texts = new Map(list.map((f) => [f.path, f.after]));
+    const baseProj = tip ? await projectAt(tip) : live;
+    const beforeExtras = new Map();
+    for (const f of list) {
+      if (f.before != null && !baseProj.texts.has(f.path)) beforeExtras.set(f.path, f.before);
+    }
+    const older = beforeExtras.size ? baseProj.withUpdatedFiles(beforeExtras) : baseProj;
     const newer = older.withUpdatedFiles(texts);
     await applySecrets(newer, env);
     d = diffProjects(older, newer);
@@ -1558,10 +1677,10 @@ function renderPanel(s) {
     };
   }
   let content = null;
-  if (s.src && project.texts.has(s.src)) {
+  if (s.src && (diff ? (diff.base.texts.has(s.src) || diff.head.texts.has(s.src) || hasProjectFile(s.src)) : hasProjectFile(s.src))) {
     const autoEdit = autoEditSourcePath === s.src;
     autoEditSourcePath = null;
-    content = renderSourcePanel(s.src, +s.L || 0, { ...ctx, autoEdit });
+    content = diff ? renderSourceDiff(s.src, ctx) : renderSourcePanel(s.src, +s.L || 0, { ...ctx, autoEdit });
   } else if (s.lib) content = renderLibraryPanel(s, ctx);
   else if (s.dwl) content = diff ? renderDwlDiff(s.dwl, ctx) : renderDwlDetails(s.dwl, ctx);
   else if (s.props && diff) content = renderPropertiesDiff(s.props, ctx);
@@ -1639,9 +1758,11 @@ function textHits(q) {
 
 let autoEditSourcePath = null;
 
+const collapsedTreeGroups = new Set();
+
 function renderNewFileInline(kind, container) {
   container.querySelector('.tree-new-form')?.remove();
-  const placeholder = kind === 'xml' ? 'new-config.xml' : 'helper.dwl';
+  const placeholder = kind === 'xml' ? 'new-config.xml' : kind === 'dwl' ? 'helper.dwl' : 'path/to/file.yaml';
   const inp = h('input.prop-input.mono', { type: 'text', placeholder, spellcheck: 'false', autocomplete: 'off', 'aria-label': `New ${kind} filename` });
   const err = h('div.tree-new-err', { hidden: true });
   const submit = async () => {
@@ -1668,70 +1789,101 @@ function renderTree(currentFile, currentFlow) {
   const q = $('search').value.trim().toLowerCase();
   const tree = $('tree');
   const draft = activeEditStore();
+  const draftStatus = new Map((draft?.list() || []).map((f) => [f.path, f.before == null ? 'added' : 'changed']));
+  const badgeFor = (p) => {
+    const st = draftStatus.get(p);
+    if (!st) return null;
+    return h(`span.st.${st}`, { title: st === 'added' ? 'Added in your unsaved draft' : 'Modified in your unsaved draft' }, st === 'added' ? 'A' : 'M');
+  };
   const s = readHash();
-  const projectFiles = ['pom.xml', 'mule-artifact.json', 'src/main/resources/log4j2.xml', 'src/test/resources/log4j2-test.xml']
-    .filter((p) => project.texts.has(p) && (!q || p.toLowerCase().includes(q)));
-  const munitFiles = [...project.texts.keys()]
-    .filter((p) => p.startsWith('src/test/munit/') && p.endsWith('.xml') && (!q || p.toLowerCase().includes(q)))
-    .sort();
-  const propFiles = [...project.texts.keys()]
-    .filter((p) => p.startsWith('src/main/resources/') && p !== 'src/main/resources/log4j2.xml' && /\.(ya?ml|properties|dwl|raml|json)$/i.test(p) && (!q || p.toLowerCase().includes(q)))
-    .sort();
+  const all = allProjectPaths();
+  const configPaths = new Set(project.configs.map((c) => c.path));
+  const brokenMuleFiles = all.filter((p) => p.startsWith(MULE_DIR) && p.endsWith('.xml') && !configPaths.has(p) && (!q || p.toLowerCase().includes(q)));
+  const munitFiles = all.filter((p) => p.startsWith('src/test/munit/') && (!q || p.toLowerCase().includes(q)));
+  const resFiles = all.filter((p) => p.startsWith('src/main/resources/') && (!q || p.toLowerCase().includes(q)));
+  const testResFiles = all.filter((p) => p.startsWith('src/test/resources/') && (!q || p.toLowerCase().includes(q)));
+  const PINNED_PROJECT = ['pom.xml', 'mule-artifact.json'];
+  const otherFiles = all
+    .filter((p) =>
+      !configPaths.has(p) &&
+      !(p.startsWith(MULE_DIR) && p.endsWith('.xml')) &&
+      !p.startsWith('src/test/munit/') &&
+      !p.startsWith('src/main/resources/') &&
+      !p.startsWith('src/test/resources/') &&
+      (!q || p.toLowerCase().includes(q)))
+    .sort((a, b) => {
+      const ia = PINNED_PROJECT.indexOf(a);
+      const ib = PINNED_PROJECT.indexOf(b);
+      if (ia !== ib) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+      return a.localeCompare(b);
+    });
+
+  const renderGroup = (id, title, items) => {
+    if (!items.length) return [];
+    const open = !!q || !collapsedTreeGroups.has(id);
+    const head = h('button.tree-group.collapsible', {
+      type: 'button',
+      'aria-expanded': String(open),
+      onclick: () => {
+        if (collapsedTreeGroups.has(id)) collapsedTreeGroups.delete(id);
+        else collapsedTreeGroups.add(id);
+        renderTree(currentFile, currentFlow);
+      },
+    }, h('span.tree-caret', open ? '▾' : '▸'), title);
+    return open ? [head, ...items] : [head];
+  };
+
   const newBar = canEdit() && !diff
     ? h('div.tree-new-bar',
-      h('button.tree-new-btn', { type: 'button', title: 'Create a new Mule 4 XML config file in src/main/mule/', onclick: () => renderNewFileInline('xml', tree) }, '+ New XML'),
-      h('button.tree-new-btn', { type: 'button', title: 'Create a new DataWeave module in src/main/resources/dwl/', onclick: () => renderNewFileInline('dwl', tree) }, '+ New .dwl'))
+      h('button.tree-new-btn', { type: 'button', title: 'Create a new Mule 4 XML config file in src/main/mule/', onclick: () => renderNewFileInline('xml', tree) }, '+ XML'),
+      h('button.tree-new-btn', { type: 'button', title: 'Create a new DataWeave module in src/main/resources/dwl/', onclick: () => renderNewFileInline('dwl', tree) }, '+ .dwl'),
+      h('button.tree-new-btn', { type: 'button', title: 'Create any new file at any path in the repository', onclick: () => renderNewFileInline('file', tree) }, '+ File'))
     : null;
+
   tree.replaceChildren(
     ...(newBar ? [newBar] : []),
     ...project.configs.map((c) => {
       const flows = c.flows.filter((f) => f.name && (!q || f.name.toLowerCase().includes(q)));
-      if (q && !flows.length) return null;
+      if (q && !flows.length && !c.path.toLowerCase().includes(q)) return null;
       const open = q || c.path === currentFile;
-      const dirty = draft?.has(c.path);
       return h('div.tree-file',
         h(`a.tree-file-name${c.path === currentFile ? '.active' : ''}`,
           { onclick: () => writeHash({ file: c.path }, true) },
-          dirty ? h('span.st.changed', { title: 'Modified in your unsaved draft' }, 'M') : null,
+          badgeFor(c.path),
           c.path.replace(MULE_DIR, '')),
         open ? h('ul', flows.map((f) =>
           h('li', h(`a${f.name === currentFlow ? '.active' : ''}`, { title: f.name, onclick: () => navigate(f.name) },
             h('img', { src: icons.url(f.key), alt: '' }), f.name)))) : null);
     }).filter(Boolean),
-    munitFiles.length ? h('div.tree-group', `MUnit suites (${project.tests.length})`) : null,
-    ...munitFiles.map((p) => {
-      const dirty = draft?.has(p);
-      return h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
+    ...brokenMuleFiles.map((p) =>
+      h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
+        title: `${p} (XML parse error — click to edit)`,
+        onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
+      }, badgeFor(p), h('span.st.removed', { title: 'XML parse error' }, '!'), p.replace(MULE_DIR, ''))),
+    ...renderGroup('munit', `MUnit suites (${project.tests.length})`, munitFiles.map((p) =>
+      h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
         title: p,
         onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
-      },
-      dirty ? h('span.st.changed', { title: 'Modified in your unsaved draft' }, 'M') : null,
-      p.replace(/^src\/test\/munit\//, ''));
-    }),
-    propFiles.length ? h('div.tree-group', `Resources (${propFiles.length})`) : null,
-    ...propFiles.map((p) => {
-      const dirty = draft?.has(p);
+      }, badgeFor(p), p.replace(/^src\/test\/munit\//, '')))),
+    ...renderGroup('resources', `Resources (${resFiles.length})`, resFiles.map((p) => {
       const isDwl = p.endsWith('.dwl');
       const resRel = p.replace(/^src\/main\/resources\//, '');
       const active = isDwl ? (s.dwl === resRel || s.src === p) : s.src === p;
       return h(`a.tree-file-name.other${active ? '.active' : ''}`, {
         title: p,
         onclick: () => (isDwl ? openDwl(resRel) : writeHash({ file: currentFile, flow: currentFlow, src: p }, true)),
-      },
-      dirty ? h('span.st.changed', { title: 'Modified in your unsaved draft' }, 'M') : null,
-      resRel);
-    }),
-    projectFiles.length ? h('div.tree-group', `Project (${projectFiles.length})`) : null,
-    ...projectFiles.map((p) => {
-      const dirty = draft?.has(p);
-      const label = p.replace(/^src\/(?:main|test)\/resources\//, '');
-      return h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
+      }, badgeFor(p), resRel);
+    })),
+    ...renderGroup('test-resources', `Test resources (${testResFiles.length})`, testResFiles.map((p) =>
+      h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
         title: p,
         onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
-      },
-      dirty ? h('span.st.changed', { title: 'Modified in your unsaved draft' }, 'M') : null,
-      label);
-    }),
+      }, badgeFor(p), p.replace(/^src\/test\/resources\//, '')))),
+    ...renderGroup('project', `Project files (${otherFiles.length})`, otherFiles.map((p) =>
+      h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
+        title: p,
+        onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
+      }, badgeFor(p), p))),
     ...textHits(q));
 }
 
@@ -1758,10 +1910,12 @@ function renderDiffTree(currentFile, currentFlow) {
     others.length ? h('div.tree-group', 'Other files') : null,
     ...others.map((f) => {
       const res = resourcePath(f.path);
+      const isResProp = res && /\.(ya?ml|properties)$/i.test(f.path);
       const onclick = res?.endsWith('.dwl') ? () => openDwl(res)
-        : /\.(ya?ml|properties)$/.test(f.path) ? () => openProps(f.path) : null;
-      const active = (res && s.dwl === res) || s.props === f.path;
-      return h(`${onclick ? 'a' : 'span'}.tree-file-name.other${active ? '.active' : ''}`, { title: f.path, onclick },
+        : isResProp ? () => openProps(f.path)
+          : () => writeHash({ file: currentFile, flow: currentFlow, src: f.path }, true);
+      const active = (res && s.dwl === res) || s.props === f.path || s.src === f.path;
+      return h(`a.tree-file-name.other${active ? '.active' : ''}`, { title: f.path, onclick },
         mark(f.status), (res || f.path).split('/').slice(-2).join('/'));
     }),
     ...textHits(q),
@@ -1791,19 +1945,24 @@ async function openLink(url, selection = '', text = '', pr = null) {
     }
   }
   if (!at.path && !at.sha) return;
-  if (at.path && !at.sha && !at.branch && !live.configFor(at.path)) return;
+  const isMuleConfig = Boolean(at.path && live.configFor(at.path));
+  const isKnownFile = Boolean(at.path && hasProjectFile(at.path, live));
+  if (at.path && !at.sha && !at.branch && !isMuleConfig && !isKnownFile) return;
   $('search').value = '';
   const L = at.lines && (at.lines[0] === at.lines[1] ? `${at.lines[0]}` : at.lines.join('-'));
+  const fileTarget = isMuleConfig
+    ? { file: at.path }
+    : (isKnownFile ? { file: readHash().file || defaultFile(), src: at.path } : { file: at.path });
   // A commit-pinned link opens that exact commit read-only so reviewers always see the linked revision.
   if (at.sha && at.sha !== tips[current] && adapter.at) {
     rendered.canvas = null;
-    return writeHash({ file: at.path, at: at.sha, L }, true);
+    return writeHash({ ...fileTarget, at: at.sha, L }, true);
   }
   if (at.branch && at.branch !== current && tips[at.branch]) {
-    return writeHash({ file: at.path, rev: tips[at.branch], base: tips[current] || 'HEAD', ref: at.branch, with: current }, true);
+    return writeHash({ ...fileTarget, rev: tips[at.branch], base: tips[current] || 'HEAD', ref: at.branch, with: current }, true);
   }
   rendered.canvas = null;   // the lines apply when the file renders, even if it is open already
-  writeHash({ file: at.path, L }, true);
+  writeHash({ ...fileTarget, L }, true);
 }
 
 // ------------------------------------------------------------------ changed but not tested
@@ -1884,7 +2043,7 @@ function impactOf(d) {
 function openPath(path) {
   const s = readHash();
   if (/^src\/main\/mule\/.+\.xml$/.test(path)) writeHash({ file: path }, true);
-  else if (/\.dwl$/.test(path)) writeHash({ file: s.file, flow: s.flow, dwl: resourcePath(path) || path }, true);
+  else if (/^src\/main\/resources\/.+\.dwl$/.test(path)) writeHash({ file: s.file, flow: s.flow, dwl: resourcePath(path) }, true);
   else writeHash({ file: s.file, flow: s.flow, src: path }, true);
 }
 
@@ -3376,7 +3535,7 @@ async function addTransformVar(item, varName) {
   showEditToast(`Added variable "${varName}"`, { onUndo: () => performUndo(store) });
 }
 
-/** Saves an inline edit to any source file (MUnit suite, .dwl, .yaml, .properties, pom.xml). */
+/** Saves an inline edit to any text file in the repository. */
 async function saveSourceFile(path, nextText, anchor) {
   const store = await editStore(anchor || $('panel'));
   if (!store || isStable(store.branch)) return;
@@ -3391,29 +3550,56 @@ async function saveSourceFile(path, nextText, anchor) {
   showEditToast(`Saved ${path.split('/').pop()}`, { onUndo: () => performUndo(store) });
 }
 
-/** Creates a brand-new Mule XML config or DataWeave module in the active branch draft. */
+/** Deletes a file from the active feature branch draft (undoable with ⌘Z). */
+async function deleteSourceFile(path, anchor) {
+  if (!canDeleteOnCurrentBranch()) return;
+  if (!confirm(`Delete ${path} from this draft branch?`)) return;
+  const store = await editStore(anchor || $('panel'));
+  if (!store || isStable(store.branch)) return;
+  const kept = store.textOf(path);
+  const before = kept !== undefined ? kept : await branchText(store.branch, path);
+  if (before == null && kept === undefined) return;
+  store.batch(() => store.set(path, before, null), `Delete ${path.split('/').pop()}`);
+  const s = readHash();
+  stayOnLiveDraft(store, { file: s.file === path ? null : s.file, src: null, dwl: null });
+  showEditToast(`Deleted ${path.split('/').pop()}`, { onUndo: () => performUndo(store) });
+}
+
+/** Creates a brand-new Mule XML config, DataWeave module, or arbitrary repo file in the active branch draft. */
 async function createNewProjectFile(kind, rawName, anchor) {
   const clean = rawName.trim().replace(/^\/+/, '');
-  if (!clean || clean.includes('..') || /[^\w./-]/.test(clean)) return { error: 'Use letters, numbers, _, -, or .' };
+  const parts = clean.split('/');
+  if (!clean || parts.some((p) => !p || p === '.' || p === '..' || p === '.git') || /[^\w./+@ -]/.test(clean) || clean.includes('\\')) {
+    return { error: 'Invalid path (avoid .., leading /, or \\)' };
+  }
   const isXml = kind === 'xml';
-  const ext = isXml ? '.xml' : '.dwl';
-  const baseName = clean.toLowerCase().endsWith(ext) ? clean : `${clean}${ext}`;
-  const path = isXml
-    ? (baseName.startsWith('src/main/mule/') ? baseName : `src/main/mule/${baseName}`)
-    : (baseName.startsWith('src/main/resources/') ? baseName : `src/main/resources/dwl/${baseName}`);
-  if (project.texts.has(path)) return { error: `${path} already exists.` };
+  const isDwl = kind === 'dwl';
+  let path;
+  if (isXml) {
+    const baseName = clean.toLowerCase().endsWith('.xml') ? clean : `${clean}.xml`;
+    path = baseName.startsWith('src/main/mule/') ? baseName : `src/main/mule/${baseName}`;
+  } else if (isDwl) {
+    const baseName = clean.toLowerCase().endsWith('.dwl') ? clean : `${clean}.dwl`;
+    path = baseName.startsWith('src/main/resources/') ? baseName : `src/main/resources/dwl/${baseName}`;
+  } else {
+    path = clean;
+  }
+  if (hasProjectFile(path)) return { error: `${path} already exists.` };
   const store = await editStore(anchor);
   if (!store || isStable(store.branch)) return { error: 'Pick a feature branch first.' };
-  const stem = baseName.split('/').pop().replace(/\.(xml|dwl)$/i, '');
-  const content = isXml ? newMuleConfigXml(`${stem}-flow`) : newDwlModule(stem);
-  store.batch(() => store.set(path, null, content), `Create ${baseName}`);
-  if (isXml) {
+  const fileName = path.split('/').pop();
+  const stem = fileName.replace(/\.(xml|dwl)$/i, '');
+  const isMuleXml = path.startsWith(MULE_DIR) && path.endsWith('.xml');
+  const isResDwl = path.startsWith(RES_DIR) && path.endsWith('.dwl');
+  const content = isMuleXml ? newMuleConfigXml(`${stem}-flow`) : isResDwl ? newDwlModule(stem) : '';
+  store.batch(() => store.set(path, null, content), `Create ${fileName}`);
+  if (isMuleXml) {
     stayOnLiveDraft(store, { file: path, sel: null, flow: null, src: null });
   } else {
     autoEditSourcePath = path;
     stayOnLiveDraft(store, { src: path });
   }
-  showEditToast(`Created ${baseName}`, { onUndo: () => performUndo(store) });
+  showEditToast(`Created ${fileName}`, { onUndo: () => performUndo(store) });
   return { ok: true, path };
 }
 
@@ -3783,10 +3969,18 @@ async function showPalette() {
     ...[...project.flows.values()].map((f) => ({
       group: 'Flows', label: f.name, hint: f.file.replace(MULE_DIR, ''), icon: icons.url(f.key), run: () => navigate(f.name),
     })),
-    ...project.configs.map((c) => ({ group: 'Files', label: c.path.replace(MULE_DIR, ''), run: () => writeHash({ file: c.path }, true) })),
-    ...['pom.xml', 'mule-artifact.json', 'src/main/resources/log4j2.xml', 'src/test/resources/log4j2-test.xml']
-      .filter((p) => project.texts.has(p))
-      .map((p) => ({ group: 'Files', label: p, run: () => writeHash({ file: s.file, flow: s.flow, src: p }, true) })),
+    ...project.configs.map((c) => ({ group: 'Files', label: c.path.replace(MULE_DIR, ''), hint: c.path, run: () => writeHash({ file: c.path }, true) })),
+    ...allProjectPaths()
+      .filter((p) => !project.configFor(p))
+      .map((p) => {
+        const isDwl = p.startsWith(RES_DIR) && p.endsWith('.dwl');
+        const resRel = isDwl ? p.slice(RES_DIR.length) : null;
+        return {
+          group: 'Files',
+          label: p,
+          run: () => (isDwl ? openDwl(resRel) : writeHash({ file: s.file, flow: s.flow, src: p }, true)),
+        };
+      }),
     ...branches.filter((b) => b !== current).map((b) => ({
       group: 'Compare a branch with yours', label: b,
       run: () => writeHash({ file: s.file, rev: tips[b], base: tips[current] || 'HEAD', ref: b, with: current }, true),
@@ -4634,7 +4828,7 @@ function askContext() {
   const p = project;
   const s = readHash();
   const paths = [];
-  const add = (path) => { if (path && p.texts.has(path) && !paths.includes(path)) paths.push(path); };
+  const add = (path) => { if (path && hasProjectFile(path, p) && !paths.includes(path)) paths.push(path); };
   const addDwl = (res) => {
     add(RES_DIR + res);
     for (const mod of p.dwl.get(res)?.imports || []) { const m = modulePath(mod); if (m) add(RES_DIR + m); }
@@ -4666,7 +4860,7 @@ function askContext() {
   } else if (s.dwl) {
     label = `This script: ${name(s.dwl)}`;
     addDwl(s.dwl);
-  } else if ((s.props || s.src) && p.texts.has(s.props || s.src)) {
+  } else if ((s.props || s.src) && hasProjectFile(s.props || s.src, p)) {
     label = `This file: ${name(s.props || s.src)}`;
     add(s.props || s.src);
   } else if (rendered.file && p.texts.has(rendered.file)) {
@@ -4701,7 +4895,7 @@ function resolveRef(text) {
   const m = /^(.+?)(?::(\d+))?(?:\s?[-–,]\s?\d+)*$/.exec(text.trim());
   if (!m || !project) return null;
   const want = m[1].replace(/^\.?\//, '');
-  const keys = [...project.texts.keys()];
+  const keys = allProjectPaths(project);
   const path = keys.find((k) => k === want) || keys.find((k) => k.endsWith(`/${want}`));
   return path ? { path, line: +m[2] || 0 } : null;
 }

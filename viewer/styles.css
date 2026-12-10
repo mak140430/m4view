@@ -548,6 +548,14 @@ pre.code {
 .st.changed { color: var(--mod); }
 .st.indirect { color: var(--muted); }
 .tree-group { margin: 12px 6px 4px; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+button.tree-group.collapsible {
+  display: flex; align-items: center; gap: 4px; width: calc(100% - 12px);
+  padding: 2px 0; border: 0; background: transparent; text-align: left; cursor: pointer;
+}
+button.tree-group.collapsible:hover { color: var(--text); }
+.tree-caret { display: inline-block; width: 10px; font-size: 10px; opacity: 0.75; }
+.details-actions .btn-danger { color: var(--del); border-color: color-mix(in srgb, var(--del) 40%, var(--border)); }
+.details-actions .btn-danger:hover { background: var(--del-soft); border-color: var(--del); }
 .tree-file-name.other { font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 span.tree-file-name.other { color: var(--muted); }
 #tree li a.diff-added { color: var(--add); }

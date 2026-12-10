@@ -73,22 +73,22 @@ export class Project {
 
     for (const [path, text] of texts) {
       const same = base && base.texts.get(path) === text;
-      if (path.startsWith(MULE_DIR)) {
+      if (path.startsWith(MULE_DIR) && path.endsWith('.xml')) {
         if (same && reuseConfig.has(path)) this.configs.push(reuseConfig.get(path));
         else if (same && reuseErr.has(path)) this.errors.push(reuseErr.get(path));
         else this.#addConfig(path, text);
-      } else if (path.startsWith(MUNIT_DIR)) {
+      } else if (path.startsWith(MUNIT_DIR) && path.endsWith('.xml')) {
         if (same && reuseTests.has(path)) this.tests.push(...reuseTests.get(path));
         else if (same && reuseErr.has(path)) this.errors.push(reuseErr.get(path));
         else if (!same) this.#addTests(path, text);
-      } else if (path.endsWith('.dwl')) {
+      } else if (path.startsWith(RES_DIR) && path.endsWith('.dwl')) {
         const relPath = path.slice(RES_DIR.length);
         if (same && base.dwl.has(relPath)) this.dwl.set(relPath, base.dwl.get(relPath));
         else this.#addDwl(relPath, text);
-      } else if (/\.ya?ml$/.test(path)) {
+      } else if (path.startsWith(RES_DIR) && /\.ya?ml$/i.test(path)) {
         if (same && reuseProps.has(path)) this.propertyFiles.push(reuseProps.get(path));
         else if (!isApiSpecText(text)) this.propertyFiles.push({ path, values: parseYaml(text) });
-      } else if (path.endsWith('.properties')) {
+      } else if (path.startsWith(RES_DIR) && path.endsWith('.properties')) {
         if (same && reuseProps.has(path)) this.propertyFiles.push(reuseProps.get(path));
         else this.propertyFiles.push({ path, values: parseProperties(text) });
       }
@@ -128,7 +128,7 @@ export class Project {
     const next = new Map(this.texts);
     for (const [p, t] of changedTexts) {
       if (t == null) next.delete(p);
-      else if (isRelevant(p)) next.set(p, t);
+      else next.set(p, t);
     }
     const sorted = new Map([...next.entries()].sort((a, b) => a[0].localeCompare(b[0])));
     const proj = new Project(sorted, this.catalog, this);
@@ -139,7 +139,11 @@ export class Project {
     }
     if (this.read) {
       const baseRead = this.read;
-      proj.read = (p) => (changedTexts.has(p) && changedTexts.get(p) != null ? Promise.resolve(changedTexts.get(p)) : baseRead(p));
+      proj.read = (p) => {
+        if (!changedTexts.has(p)) return baseRead(p);
+        const val = changedTexts.get(p);
+        return val == null ? Promise.reject(new Error(`${p}: deleted`)) : Promise.resolve(val);
+      };
     }
     return proj;
   }

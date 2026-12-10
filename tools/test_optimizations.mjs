@@ -201,4 +201,41 @@ const catalog = JSON.parse(await readFile(new URL('../catalog/connectors.json', 
   console.log('ok  git-host tags-first library, lastCommit fast path & Bitbucket warm skip');
 }
 
+// 8. Arbitrary repo files: withUpdatedFiles retains non-Mule edits & deletes, without polluting configs/props/dwl
+{
+  const xml = `<mule xmlns="http://www.mulesoft.org/schema/mule/core"><flow name="f"><logger message="ok"/></flow></mule>`;
+  const store = {
+    'src/main/mule/app.xml': xml,
+    'src/main/resources/config.yaml': 'port: "8081"\n',
+    'README.md': '# App\n',
+    'azure-pipelines.yml': 'trigger:\n  - main\n',
+    'src/test/resources/sample.dwl': '%dw 2.0\noutput application/json\n---\n{ ok: true }\n',
+    'src/test/resources/mock.json': '{"id":1}',
+  };
+  const base = await (await import('../src/core/project.js')).loadProject({
+    list: async () => Object.keys(store),
+    read: async (p) => { if (!(p in store)) throw new Error('404'); return store[p]; },
+  }, catalog);
+  assert.strictEqual(base.texts.has('README.md'), false, 'non-relevant files stay lazy on initial load');
+  assert.ok(base.allPaths.includes('README.md') && base.allPaths.includes('azure-pipelines.yml'));
+
+  const updated = base.withUpdatedFiles(new Map([
+    ['README.md', '# App v2\n'],
+    ['azure-pipelines.yml', 'trigger:\n  - develop\n'],
+    ['src/test/resources/sample.dwl', '%dw 2.0\n---\n{ ok: false }\n'],
+    ['docs/new-guide.md', 'hello'],
+    ['src/test/resources/mock.json', null],
+  ]));
+  assert.strictEqual(updated.texts.get('README.md'), '# App v2\n');
+  assert.strictEqual(updated.texts.get('azure-pipelines.yml'), 'trigger:\n  - develop\n');
+  assert.strictEqual(updated.texts.get('docs/new-guide.md'), 'hello');
+  assert.strictEqual(updated.allPaths.includes('docs/new-guide.md'), true);
+  assert.strictEqual(updated.allPaths.includes('src/test/resources/mock.json'), false);
+  assert.strictEqual(updated.propertyFiles.some((pf) => pf.path === 'azure-pipelines.yml'), false, 'CI yaml outside src/main/resources must not pollute Mule propertyFiles');
+  assert.strictEqual(updated.dwl.size, 0, 'test .dwl outside src/main/resources must not pollute dwl map');
+  assert.strictEqual(await updated.read('README.md'), '# App v2\n');
+  await assert.rejects(() => updated.read('src/test/resources/mock.json'), /deleted/);
+  console.log('ok  arbitrary repo files editable, creatable & deletable without polluting Mule indexes');
+}
+
 console.log('all optimization tests passed');
