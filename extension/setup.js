@@ -263,27 +263,66 @@ async function settings() {
   $('edge').querySelectorAll('button').forEach((b) => { b.onclick = async () => { await chrome.storage.sync.set({ edge: b.dataset.v === 'on' }); paintEdge(); }; });
   $('edge-github-allow').onclick = async () => { await chrome.permissions.request(github).catch(() => false); paintEdge(); };
   paintEdge();
-  // Opt-in local Anypoint Studio icon loader (OFF by default: uses clean-room built-in icons)
+  // Opt-in local ~/.m2 & Anypoint Studio icon loader (OFF by default: uses clean-room built-in icons)
   const studioWrap = $('local-studio-icons');
+  const studioStatus = $('local-studio-icons-status');
   if (studioWrap) {
-    const paintIcons = async () => {
+    const checkLocalIcons = async (enabled) => {
+      if (!studioStatus) return;
+      if (!enabled) {
+        studioStatus.hidden = false;
+        studioStatus.className = 'muted ai-saved';
+        studioStatus.textContent = 'Using M4View built-in default icons.';
+        return;
+      }
+      studioStatus.hidden = false;
+      studioStatus.className = 'muted ai-saved';
+      studioStatus.textContent = 'Checking local ~/.m2 & Studio via helper…';
+      try {
+        const srv = await ask({ type: 'dw' }).catch(() => null);
+        if (!srv?.ok || !srv.base) {
+          studioStatus.className = 'feature-warn ai-saved';
+          studioStatus.textContent = 'Local helper is not connected yet — install the helper above to load ~/.m2 & Studio icons.';
+          return;
+        }
+        const r = await fetch(`${srv.base}/api/local-studio-icons/pack.json`, { headers: srv.token ? { 'X-MFV-Token': srv.token } : {} });
+        if (!r.ok) {
+          studioStatus.className = 'feature-warn ai-saved';
+          studioStatus.textContent = `Helper needs an update to serve local icons (HTTP ${r.status}). Re-run the helper install command above.`;
+          return;
+        }
+        const j = await r.json();
+        if (!j?.found) {
+          studioStatus.className = 'feature-warn ai-saved';
+          studioStatus.textContent = 'No connector JARs found in ~/.m2/repository or local Anypoint Studio — using default icons.';
+          return;
+        }
+        studioStatus.className = 'helper-ok ai-saved';
+        studioStatus.textContent = `✓ Active · ${j.m2Count || 0} connector icons from ~/.m2 · ${j.studioCount || 0} Studio icons.`;
+      } catch {
+        studioStatus.className = 'feature-warn ai-saved';
+        studioStatus.textContent = 'Could not reach the local helper — reinstall or restart it to load ~/.m2 icons.';
+      }
+    };
+    const paintIcons = async (probe = false) => {
       const { localStudioIcons } = await chrome.storage.sync.get(DEFAULTS);
       studioWrap.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.v === (localStudioIcons ? 'studio' : 'builtin')));
+      if (probe || localStudioIcons) checkLocalIcons(!!localStudioIcons);
     };
     studioWrap.querySelectorAll('button').forEach((b) => {
       b.onclick = async () => {
         await chrome.storage.sync.set({ localStudioIcons: b.dataset.v === 'studio' });
-        paintIcons();
+        paintIcons(true);
       };
     });
-    paintIcons();
+    paintIcons(false);
   }
   // Fast Ghost Hints card (separate from Ask / Refactor CLI models)
   const fhRoot = $('fast-hints-root');
   if (fhRoot) {
     const server = async () => {
-      const r = await ask({ type: 'dw-server' }).catch(() => null);
-      return r?.ok && r.port ? { base: `http://127.0.0.1:${r.port}`, token: r.token || '' } : null;
+      const r = await ask({ type: 'dw' }).catch(() => null);
+      return r?.ok && r.base ? { base: r.base, token: r.token || '' } : null;
     };
     const initial = await loadFastHints(server);
     fhRoot.replaceChildren(buildFastHintsForm({ initial, server }));

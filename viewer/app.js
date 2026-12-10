@@ -4383,6 +4383,16 @@ async function boot() {
   if (cat) catalog = cat;
   if (sch?.elements) { baseSchemas = sch.elements; activeSchemas = { ...baseSchemas }; }
   icons.use('builtin');
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'sync' && 'localStudioIcons' in changes) {
+          if (changes.localStudioIcons.newValue) loadLocalIcons(true);
+          else configureIcons('default');
+        }
+      });
+    }
+  } catch { /* non-extension mode */ }
 
   $('back').onclick = () => window.history.back();
   $('forward').onclick = () => window.history.forward();

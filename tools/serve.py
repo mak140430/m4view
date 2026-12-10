@@ -38,6 +38,7 @@ everything else                   -> static files of this repository
 rev is a commit (sha, optionally ^ or ~N); without it the working tree is read.
 """
 import argparse
+import base64
 import concurrent.futures
 import glob
 import hmac
@@ -647,9 +648,27 @@ def _local_studio_index():
 
 
 def local_studio_icons_manifest(token=None):
+    """Return inline data: URIs for all local Studio & ~/.m2 icons (works under strict MV3 img-src CSP and image export)."""
     idx = _local_studio_index()
-    q = f"?token={urllib.parse.quote(token)}" if token else ""
-    icons = {key: f"asset/{safe}{q}" for safe, (_, _, key) in idx["entries"].items()}
+    if "data_icons" not in idx:
+        data_icons = {}
+        by_jar = {}
+        for safe, (jar_path, entry, key) in idx["entries"].items():
+            by_jar.setdefault(jar_path, []).append((entry, key))
+        for jar_path, items in by_jar.items():
+            try:
+                with zipfile.ZipFile(jar_path) as z:
+                    for entry, key in items:
+                        raw = z.read(entry)
+                        if len(raw) > 256_000:
+                            continue
+                        ctype = "image/svg+xml" if entry.endswith(".svg") else "image/png"
+                        b64 = base64.b64encode(raw).decode("ascii")
+                        data_icons[key] = f"data:{ctype};base64,{b64}"
+            except Exception:
+                pass
+        idx["data_icons"] = data_icons
+    icons = idx["data_icons"]
     return {
         "name": "Local Studio & ~/.m2",
         "found": bool(icons),
