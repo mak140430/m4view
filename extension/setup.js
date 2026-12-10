@@ -313,25 +313,29 @@ async function guide() {
     el.textContent = text;
     el.closest('li').classList.toggle('done', state === 'ok');
   };
-  // ticks itself off while open: the helper answers once it is installed
+  // ticks itself off while open: stops automatically once helper + git are ready
+  let pollTimer = 0;
   const poll = async () => {
     if (box.hidden) return;
     const r = await ask({ type: 'ping' });
     if (r.ok) {
+      const ready = !older(r.version) && !!r.git;
       mark('helper', older(r.version) ? 'bad' : 'ok', older(r.version) ? `version ${r.version}: run it again to update` : `✓ version ${r.version}`);
       mark('python', r.git ? 'ok' : 'bad', r.git ? `✓ Python ${r.python} · git ${r.git}` : `Python ${r.python} · git not found`);
       mark('dw', r.dw ? 'ok' : 'off', r.dw ? `✓ ${r.dw}` : 'not installed');
       $('guide-status').textContent = r.git ? 'Helper ready.' : 'git is still missing.';
+      if (ready) return;
     } else {
       mark('helper', 'bad', 'not registered yet');
       mark('python', 'off', 'checked once the helper runs');
       mark('dw', 'off', '');
       $('guide-status').textContent = '';
     }
-    setTimeout(poll, 2000);
+    if (!box.hidden) pollTimer = setTimeout(poll, 3000);
   };
   poll();
   $('guide-done').onclick = async () => {
+    clearTimeout(pollTimer);
     await chrome.storage.local.set({ guideSeen: 1 });
     box.hidden = true;
     history.replaceState(null, '', location.pathname);

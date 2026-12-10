@@ -191,6 +191,29 @@ def test_sibling_project_discovery_and_traversal_guard():
     print("ok  serve sibling Mule discovery (root + multi-module) & path traversal guard")
 
 
+def test_no_bun_opencode_exec_on_ping_or_discovery():
+    """Regression: passive ping/discovery must NEVER spawn opencode (Bun extracts ad-hoc libopentui.dylib -> macOS Gatekeeper loop)."""
+    orig_run = ai_runner.subprocess.run
+    spawned = []
+    def spy_run(cmd, *a, **kw):
+        spawned.append(cmd)
+        if cmd and "opencode" in os.path.basename(str(cmd[0])).lower():
+            raise AssertionError(f"opencode must not be spawned passively: {cmd}")
+        return orig_run(cmd, *a, **kw)
+    ai_runner.subprocess.run = spy_run
+    try:
+        assert ai_runner.version_of("/fake/bin/opencode", "opencode") == "installed"
+        oc = ai_runner.OpenCodeCli("/tmp")
+        oc.exe = "/fake/bin/opencode"
+        models = oc.models()
+        assert models and models[0]["id"] == ""
+        ping = mfv_helper.handle({"type": "ping"})
+        assert ping.get("ok") and "opencode" not in ping and "claude" not in ping
+    finally:
+        ai_runner.subprocess.run = orig_run
+    print("ok  ping and passive discovery never spawn opencode (no macOS Gatekeeper Bun dylib loop)")
+
+
 if __name__ == "__main__":
     test_compose_diff_unnumbered_and_history_trim()
     test_claude_ephemeral_pool_isolation()
@@ -200,4 +223,5 @@ if __name__ == "__main__":
     test_store_zip_zero_google_fonts()
     test_multi_cli_discovery_and_two_slot_cap()
     test_sibling_project_discovery_and_traversal_guard()
+    test_no_bun_opencode_exec_on_ping_or_discovery()
     print("all python optimization tests passed")

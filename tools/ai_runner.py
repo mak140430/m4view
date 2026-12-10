@@ -24,6 +24,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -274,13 +275,78 @@ def _env_with_bins():
     return env
 
 
-def version_of(exe):
+_VER_CACHE_PATH = os.path.join(os.path.expanduser("~"), ".mule-flow-viewer", "cli-versions.json")
+
+
+def _is_quarantined_mac(exe):
+    """True on macOS when a binary carries com.apple.quarantine (avoid passive background probes that pop Gatekeeper)."""
+    if sys.platform != "darwin" or not exe or not hasattr(os, "listxattr"):
+        return False
+    try:
+        real = os.path.realpath(exe)
+        return "com.apple.quarantine" in os.listxattr(real)
+    except OSError:
+        return False
+
+
+def _fast_version(exe, pid=""):
+    """Zero-exec version detection from symlink/package.json (never spawns Bun/Node binaries during discovery)."""
+    try:
+        real = os.path.realpath(exe)
+        # Claude Code native installs symlink ~/.local/bin/claude -> .../versions/<semver>
+        m = re.search(r"/versions/(\d+\.\d+[\w.-]*)$", real)
+        if m:
+            return m.group(1)
+        # Node CLIs (e.g. @google/gemini-cli) keep package.json next to dist/ or bin/
+        base = os.path.dirname(real)
+        for rel in ("package.json", "../package.json", "../../package.json"):
+            pkg = os.path.normpath(os.path.join(base, rel))
+            if os.path.isfile(pkg):
+                ver = json.load(open(pkg, encoding="utf-8")).get("version")
+                if ver and re.match(r"^\d+\.\d+", str(ver)):
+                    return str(ver)
+                break
+    except (OSError, ValueError, TypeError):
+        pass
+    # OpenCode is a Bun single-file executable that extracts an ad-hoc signed libopentui.dylib to $TMPDIR
+    # on startup; when spawned from Chrome's native-messaging host on macOS, Chrome's quarantine bit propagates
+    # onto that extracted dylib and triggers a macOS Gatekeeper malware popup. Never exec it passively.
+    if pid == "opencode" or (exe and os.path.basename(exe).lower() in ("opencode", "opencode.exe")):
+        return "installed"
+    if _is_quarantined_mac(exe):
+        return "installed"
+    return None
+
+
+def version_of(exe, pid=""):
     if not exe:
         return ""
+    fast = _fast_version(exe, pid)
+    if fast is not None:
+        return fast
+    sig = None
     try:
-        r = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=12, env=_env_with_bins())
+        real = os.path.realpath(exe)
+        st = os.stat(real)
+        sig = f"{real}:{st.st_mtime_ns}:{st.st_size}"
+        cache = json.load(open(_VER_CACHE_PATH, encoding="utf-8")) if os.path.isfile(_VER_CACHE_PATH) else {}
+        if isinstance(cache, dict) and sig in cache:
+            return str(cache[sig])
+    except (OSError, ValueError):
+        cache = {}
+    try:
+        r = subprocess.run([exe, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=12, env=_env_with_bins())
         out = (r.stdout or "") + "\n" + (r.stderr or "")
-        return (re.search(r"\d+\.\d+[\w.-]*", out) or [""])[0]
+        ver = (re.search(r"\d+\.\d+[\w.-]*", out) or [""])[0]
+        if sig and ver:
+            try:
+                os.makedirs(os.path.dirname(_VER_CACHE_PATH), mode=0o700, exist_ok=True)
+                cache[sig] = ver
+                with open(_VER_CACHE_PATH, "w", encoding="utf-8") as f:
+                    json.dump(cache, f)
+            except OSError:
+                pass
+        return ver
     except (OSError, subprocess.SubprocessError):
         return ""
 
@@ -322,7 +388,7 @@ def tools():
     out = {}
     for pid, fn in finders.items():
         exe = fn()
-        out[pid] = version_of(exe) if exe else None
+        out[pid] = version_of(exe, pid) if exe else None
     local = probe_local_openai()
     out["local"] = "running" if local else None
     return out
@@ -330,7 +396,7 @@ def tools():
 
 def auth_status(pid, exe):
     """Best-effort fast sign-in check for setup.html (True | False | None)."""
-    if not exe:
+    if not exe or _is_quarantined_mac(exe):
         return None
     env = _env_with_bins()
     try:
@@ -853,24 +919,27 @@ class OpenCodeCli(StdinCliBase):
     def models(self):
         if not self.exe:
             return []
-        now = time.monotonic()
-        if self._cached_models and now - self._checked_at < 300:
-            return self._cached_models
-        self._checked_at = now
+        # Read configured models passively from ~/.config/opencode/opencode.json (never spawn opencode
+        # from Chrome's native-messaging host on discovery, which triggers Bun's ad-hoc dylib Gatekeeper alert).
+        out = [{"id": "", "name": "Default"}]
+        seen = {""}
+        cfg_path = os.path.expanduser("~/.config/opencode/opencode.json")
         try:
-            r = subprocess.run([self.exe, "models"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8, env=_env_with_bins())
-            if r.returncode == 0:
-                out = [{"id": "", "name": "Default"}]
-                for raw in (r.stdout or "").splitlines():
-                    tok = raw.strip()
-                    if tok and "/" in tok and MODEL_ID.match(tok):
-                        out.append({"id": tok, "name": tok})
-                if len(out) > 1:
-                    self._cached_models = out[:40]
-                    return self._cached_models
-        except (OSError, subprocess.SubprocessError):
+            cfg = json.load(open(cfg_path, encoding="utf-8"))
+            if isinstance(cfg, dict):
+                default_m = str(cfg.get("model") or "").strip()
+                if default_m and MODEL_ID.match(default_m) and default_m not in seen:
+                    seen.add(default_m)
+                    out.append({"id": default_m, "name": default_m})
+                for pname, pcfg in (cfg.get("provider") or {}).items():
+                    for mid in ((pcfg or {}).get("models") or {}).keys():
+                        full = f"{pname}/{mid}" if "/" not in str(mid) else str(mid)
+                        if MODEL_ID.match(full) and full not in seen:
+                            seen.add(full)
+                            out.append({"id": full, "name": full})
+        except (OSError, ValueError, TypeError):
             pass
-        return [{"id": "", "name": "Default"}]
+        return out[:40]
 
     def _build_cmd(self, model, effort):
         args = [self.exe, "run", "--format", "json"]
@@ -1229,7 +1298,7 @@ def discover_providers():
             exe = p.exe
             meta = PROVIDER_META[pid]
             installed = bool(exe)
-            ver = "running" if (pid == "local" and installed) else (version_of(exe) if installed else None)
+            ver = "running" if (pid == "local" and installed) else (version_of(exe, pid) if installed else None)
             signed = True if (pid == "local" and installed) else (auth_status(pid, exe) if installed else None)
             out.append({
                 "id": pid,
@@ -1262,13 +1331,13 @@ class Assistant:
     def info(self):
         out = []
         for pid in PROVIDER_ORDER:
+            if not feature_on(pid):
+                continue          # switched off on the setup page
             p = self.providers[pid]
             p.refresh()
             exe = p.exe
             if exe and pid != "local" and pid not in self.versions:
-                self.versions[pid] = version_of(exe)
-            if not feature_on(pid):
-                continue          # switched off on the setup page
+                self.versions[pid] = version_of(exe, pid)
             # Hide optional CLIs that are not installed (except keep top 3 mainstream ones if NONE at all are installed so Ask can show install guide)
             out.append({
                 "id": pid,

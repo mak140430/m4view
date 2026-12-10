@@ -586,10 +586,10 @@ def fetch(repo):
 def handle(msg):
     kind = msg.get("type")
     if kind == "ping":
+        # Lightweight health check: never spawn external AI CLIs (especially Bun single-file binaries) on poll.
         return {"ok": True, "version": VERSION, "python": sys.version.split()[0],
                 "git": tool_version("git", r"git version (\S+)"),
-                "dw": tool_version("dw", r"Command Line\s*:\s*V?(\S+)") or tool_version("dw", r"(\d+\.\d+\.\d+)"),
-                **ai_tools()}
+                "dw": tool_version("dw", r"Command Line\s*:\s*V?(\S+)") or tool_version("dw", r"(\d+\.\d+\.\d+)")}
     if kind == "open":
         url = msg.get("url") or ""
         roots = [r for r in (msg.get("roots") or []) if isinstance(r, str) and r.strip()] or [os.path.expanduser("~")]
