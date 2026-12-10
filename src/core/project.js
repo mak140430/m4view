@@ -18,7 +18,10 @@ export const isRelevant = (path) =>
   (path.startsWith(RES_DIR) && /\.(dwl|ya?ml|properties|raml)$/.test(path)) ||
   (path.startsWith(API_DIR) && path.endsWith('.json') && !/\/(examples?|schemas?)\//.test(path)) ||
   (path.startsWith(MUNIT_DIR) && path.endsWith('.xml')) ||
-  path === 'pom.xml';
+  path === 'pom.xml' ||
+  path === 'mule-artifact.json' ||
+  path === 'src/main/resources/log4j2.xml' ||
+  path === 'src/test/resources/log4j2-test.xml';
 
 /**
  * @param {{list(): Promise<string[]>, read(path: string): Promise<string>}} adapter

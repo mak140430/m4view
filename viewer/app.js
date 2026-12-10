@@ -263,6 +263,8 @@ function renderSourcePanel(path, line, ctx) {
       if (isXml) {
         const bad = parseError(next);
         if (bad) { errEl.textContent = `XML error: ${bad}`; errEl.hidden = false; return; }
+      } else if (/\.json$/i.test(path)) {
+        try { JSON.parse(next); } catch (e) { errEl.textContent = `JSON error: ${e.message}`; errEl.hidden = false; return; }
       }
       errEl.hidden = true;
       await saveSourceFile(path, next, saveBtn);
@@ -1667,11 +1669,13 @@ function renderTree(currentFile, currentFlow) {
   const tree = $('tree');
   const draft = activeEditStore();
   const s = readHash();
+  const projectFiles = ['pom.xml', 'mule-artifact.json', 'src/main/resources/log4j2.xml', 'src/test/resources/log4j2-test.xml']
+    .filter((p) => project.texts.has(p) && (!q || p.toLowerCase().includes(q)));
   const munitFiles = [...project.texts.keys()]
     .filter((p) => p.startsWith('src/test/munit/') && p.endsWith('.xml') && (!q || p.toLowerCase().includes(q)))
     .sort();
   const propFiles = [...project.texts.keys()]
-    .filter((p) => p.startsWith('src/main/resources/') && /\.(ya?ml|properties|dwl)$/i.test(p) && (!q || p.toLowerCase().includes(q)))
+    .filter((p) => p.startsWith('src/main/resources/') && p !== 'src/main/resources/log4j2.xml' && /\.(ya?ml|properties|dwl|raml|json)$/i.test(p) && (!q || p.toLowerCase().includes(q)))
     .sort();
   const newBar = canEdit() && !diff
     ? h('div.tree-new-bar',
@@ -1716,6 +1720,17 @@ function renderTree(currentFile, currentFlow) {
       },
       dirty ? h('span.st.changed', { title: 'Modified in your unsaved draft' }, 'M') : null,
       resRel);
+    }),
+    projectFiles.length ? h('div.tree-group', `Project (${projectFiles.length})`) : null,
+    ...projectFiles.map((p) => {
+      const dirty = draft?.has(p);
+      const label = p.replace(/^src\/(?:main|test)\/resources\//, '');
+      return h(`a.tree-file-name.other${s.src === p ? '.active' : ''}`, {
+        title: p,
+        onclick: () => writeHash({ file: currentFile, flow: currentFlow, src: p }, true),
+      },
+      dirty ? h('span.st.changed', { title: 'Modified in your unsaved draft' }, 'M') : null,
+      label);
     }),
     ...textHits(q));
 }
@@ -3769,6 +3784,9 @@ async function showPalette() {
       group: 'Flows', label: f.name, hint: f.file.replace(MULE_DIR, ''), icon: icons.url(f.key), run: () => navigate(f.name),
     })),
     ...project.configs.map((c) => ({ group: 'Files', label: c.path.replace(MULE_DIR, ''), run: () => writeHash({ file: c.path }, true) })),
+    ...['pom.xml', 'mule-artifact.json', 'src/main/resources/log4j2.xml', 'src/test/resources/log4j2-test.xml']
+      .filter((p) => project.texts.has(p))
+      .map((p) => ({ group: 'Files', label: p, run: () => writeHash({ file: s.file, flow: s.flow, src: p }, true) })),
     ...branches.filter((b) => b !== current).map((b) => ({
       group: 'Compare a branch with yours', label: b,
       run: () => writeHash({ file: s.file, rev: tips[b], base: tips[current] || 'HEAD', ref: b, with: current }, true),
