@@ -26,12 +26,40 @@ async function handOver(key, value) {
   await chrome.storage.session.set({ [key]: value, opens: keep });
 }
 
+const NON_REPO_HOSTS = new Set([
+  'chromewebstore.google.com', 'chrome.google.com', 'mail.google.com', 'docs.google.com',
+  'drive.google.com', 'calendar.google.com', 'www.google.com', 'google.com',
+  'www.linkedin.com', 'linkedin.com', 'www.youtube.com', 'youtube.com',
+  'x.com', 'twitter.com', 'app.slack.com', 'teams.microsoft.com',
+  'outlook.office.com', 'outlook.live.com', 'windows.cloud.microsoft',
+  'chatgpt.com', 'claude.ai', 'gemini.google.com',
+]);
+
+function isObviouslyNotRepo(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
+    const h = u.hostname.toLowerCase();
+    return NON_REPO_HOSTS.has(h) || h.endsWith('.chromewebstore.google.com');
+  } catch {
+    return true;
+  }
+}
+
 export async function openPage(page, where = {}) {
   const key = crypto.randomUUID();
   let ok = true;
   if (readsDirectly(page.url)) {
     // read in the viewer with the browser's own sign-in (apiOrigin: tests' stand-in for the host)
     await handOver(key, { ...page, link: page.url, remote: { url: page.url, apiOrigin: page.apiOrigin || '' } });
+  } else if (isObviouslyNotRepo(page.url)) {
+    ok = false;
+    await handOver(key, {
+      ...page,
+      link: page.url,
+      server: null,
+      reply: { ok: false, error: 'not-repo', message: 'This tab is not a Git repository. Open a Mule 4 repo on Azure DevOps, GitHub, GitLab, or Bitbucket — or open a local project folder directly.' },
+    });
   } else {
     const { roots } = await chrome.storage.sync.get(DEFAULTS);
     const reply = await ask({ type: 'open', url: page.url, title: page.title, text: page.text || '', roots });

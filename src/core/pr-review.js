@@ -7,6 +7,7 @@ import { unifiedDiff } from './edits.js';
 import { checks } from './lint.js';
 
 const SEVERITIES = ['issue', 'suggestion', 'question'];
+const VERDICTS = ['approve', 'approve_suggestions', 'request_changes'];
 const DIFF_BUDGET = 160_000;
 
 /** Core runtime files first so large PRs never truncate Mule flows or DataWeave behind test fixtures. */
@@ -48,7 +49,7 @@ export function changedElements(d) {
 }
 
 /** What is sent: the instructions with the changed elements in `text`, each changed file's diff in `files`. */
-export function reviewRequest(d, { title }) {
+export function reviewRequest(d, { title, includeSummary = false }) {
   const elements = changedElements(d);
   const files = [];
   let used = 0;
@@ -64,34 +65,52 @@ export function reviewRequest(d, { title }) {
   const lintNote = linted.length
     ? `\n\nAlready flagged by automated static checks (do not repeat these; focus on deeper logic, DataWeave, error handling and integration issues):\n${linted.map((c) => `- ${c.file || ''}${c.line ? `:${c.line}` : ''} [${c.rule}] ${c.message}`).join('\n')}`
     : '';
+  const formatInstr = includeSummary
+    ? `Reply with ONLY a JSON object, no code fence, no other text:
+{"summary": "<concise 2-4 sentence overall assessment of what changed, key risks, and readiness to merge>", "verdict": "approve" | "approve_suggestions" | "request_changes", "comments": [{"id": "<an id from the list, or empty>", "file": "<path>", "line": <line in the new version>, "severity": "issue" | "suggestion" | "question", "comment": "<what is wrong and what to do, in one to three sentences>"}]}
+Use an element's id when the comment is about it. Use an empty comments array [] when nothing needs a line comment.`
+    : `Reply with ONLY a JSON array, no code fence, no other text. Each item: {"id": "<an id from the list, or empty>", "file": "<path>", "line": <line in the new version>, "severity": "issue" | "suggestion" | "question", "comment": "<what is wrong and what to do, in one to three sentences>"}. Use an element's id when the comment is about it. Reply [] when nothing needs a comment.`;
   const text = `Review this MuleSoft (Mule 4) pull request, ${title}, as a senior Mule developer would before approving it. The attached files are the diff of each changed file.
 
-Comment only on what this pull request adds or changes, and only where it matters: bugs, wrong error handling, a missing or wrong config-ref or flow-ref, DataWeave mistakes, secrets or hosts written in the XML, performance or reliability problems, missing tests. No praise, no summary, no comment on formatting. Fewer, better comments.
+Comment only on what this pull request adds or changes, and only where it matters: bugs, wrong error handling, a missing or wrong config-ref or flow-ref, DataWeave mistakes, secrets or hosts written in the XML, performance or reliability problems, missing tests. No praise, no filler, no comment on formatting. Fewer, better comments.
 
 Changed elements (id, file:line of the new version, kind, label, how it changed):
 ${list || '(none: only other files changed)'}${lintNote}
 
-Reply with ONLY a JSON array, no code fence, no other text. Each item: {"id": "<an id from the list, or empty>", "file": "<path>", "line": <line in the new version>, "severity": "issue" | "suggestion" | "question", "comment": "<what is wrong and what to do, in one to three sentences>"}. Use an element's id when the comment is about it. Reply [] when nothing needs a comment.`;
+${formatInstr}`;
   return { text, files, elements };
 }
 
-/** The first JSON array in a reply (a code fence or words around it are dropped). */
-function arrayIn(text) {
+/** The first JSON object or array in a reply (a code fence or words around it are dropped). */
+function jsonIn(text) {
   const s = text.replace(/```(?:json)?/g, '');
-  const start = s.indexOf('[');
-  for (let end = s.lastIndexOf(']'); start >= 0 && end > start; end = s.lastIndexOf(']', end - 1)) {
-    try { const v = JSON.parse(s.slice(start, end + 1)); if (Array.isArray(v)) return v; } catch { /* a shorter one */ }
+  const objStart = s.indexOf('{');
+  const arrStart = s.indexOf('[');
+  // Prefer top-level object when it precedes any array (summary+comments format)
+  if (objStart >= 0 && (arrStart < 0 || objStart < arrStart)) {
+    for (let end = s.lastIndexOf('}'); end > objStart; end = s.lastIndexOf('}', end - 1)) {
+      try {
+        const v = JSON.parse(s.slice(objStart, end + 1));
+        if (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.comments)) return v;
+      } catch { /* try shorter */ }
+    }
+  }
+  for (let end = s.lastIndexOf(']'); arrStart >= 0 && end > arrStart; end = s.lastIndexOf(']', end - 1)) {
+    try { const v = JSON.parse(s.slice(arrStart, end + 1)); if (Array.isArray(v)) return v; } catch { /* a shorter one */ }
   }
   return null;
 }
 
 /**
- * The comments in a reply, each tied to a changed element when it names one (its file and line then), else to a file
- * and line the comparison changed. -> {comments: [{id, file, line, severity, comment, label}], error?}
+ * The comments (and optional overall summary + verdict) in a reply.
+ * -> {comments: [{id, file, line, severity, comment, label}], summary?: string, verdict?: string, error?}
  */
 export function parseReview(text, elements, d) {
-  const items = arrayIn(text || '');
-  if (!items) return { comments: [], error: 'The answer was not a list of comments.' };
+  const parsed = jsonIn(text || '');
+  if (!parsed) return { comments: [], error: 'The answer was not a list of comments.' };
+  const items = Array.isArray(parsed) ? parsed : parsed.comments;
+  const summary = !Array.isArray(parsed) && typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
+  const verdict = !Array.isArray(parsed) && VERDICTS.includes(parsed.verdict) ? parsed.verdict : '';
   const byId = new Map(elements.map((e) => [e.id, e]));
   const files = new Set(d.files.filter((f) => f.status !== 'removed').map((f) => f.path));
   const comments = [];
@@ -108,8 +127,23 @@ export function parseReview(text, elements, d) {
     const near = elements.find((e) => e.file === file && e.line === line);
     comments.push({ id: near?.id || null, file, line, severity, comment, label: near?.label || file.split('/').pop() });
   }
-  return { comments };
+  return { comments, ...(summary ? { summary } : {}), ...(verdict ? { verdict } : {}) };
 }
 
-/** The text posted for a comment. */
+/** The text posted for a single inline comment. */
 export const postBody = (c) => `${c.severity === 'issue' ? '**Issue:** ' : c.severity === 'question' ? '**Question:** ' : ''}${c.comment}`;
+
+/** Formats an overall PR review comment (optional summary + optional bulleted findings). */
+export function formatOverallReview(summary, comments = []) {
+  const parts = [];
+  if (summary && summary.trim()) parts.push(summary.trim());
+  if (comments.length) {
+    const bullets = comments.map((c) => {
+      const loc = `\`${c.file}${c.line ? `:${c.line}` : ''}\``;
+      const tag = c.severity === 'issue' ? '**Issue**' : c.severity === 'question' ? '**Question**' : '**Suggestion**';
+      return `- ${loc} (${tag}): ${c.comment.trim()}`;
+    }).join('\n');
+    parts.push(`### Review notes\n${bullets}`);
+  }
+  return parts.join('\n\n').trim();
+}

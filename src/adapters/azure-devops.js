@@ -77,10 +77,10 @@ export function azureHost(loc, { fetch: rawFetch = globalThis.fetch.bind(globalT
   const site = `azure:${loc.origin}`;
   const tokenUrl = `${loc.origin}/_usersSettings/tokens`;
   const NEED = 'a personal access token with Code: Read & write';
-  async function write(url, body, what = 'push') {
+  async function write(url, body, what = 'push', method = 'POST') {
     const pat = writeTokens[site];
     const r = await limit(() => fetch(`${url}?api-version=7.1`, {
-      method: 'POST', credentials: pat ? 'omit' : 'include', body: JSON.stringify(body),
+      method, credentials: pat ? 'omit' : 'include', body: body != null ? JSON.stringify(body) : undefined,
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-TFS-FedAuthRedirect': 'Suppress',
         ...(pat ? { Authorization: `Basic ${btoa(`:${pat}`)}` } : {}) },
     }));
@@ -202,13 +202,55 @@ export function azureHost(loc, { fetch: rawFetch = globalThis.fetch.bind(globalT
 
     prUrl: (branch, target) => `${loc.origin}/${enc(loc.project)}/_git/${enc(loc.repo)}/pullrequestcreate?sourceRef=${enc(branch)}&targetRef=${enc(target)}`,
 
-    /** A comment thread on the page's pull request, at a line of a file's new version. -> {inline} */
-    async comment({ path, line, body }) {
-      const id = /\/pullrequest\/(\d+)/i.exec(page.pathname)?.[1];
-      if (!id) throw new Error('Not a pull request page.');
-      const context = line ? { threadContext: { filePath: `/${path}`, rightFileStart: { line, offset: 1 }, rightFileEnd: { line, offset: 1 } } } : {};
-      await write(`${base}/pullRequests/${id}/threads`, { comments: [{ parentCommentId: 0, content: line ? body : `\`${path}\`\n\n${body}`, commentType: 1 }], status: 1, ...context }, 'comment');
-      return { inline: !!line };
+    /** A comment thread on a pull request (at a file line, or overall when path/line omitted). -> {inline} */
+    async comment({ path, line, body, prId }) {
+      const id = prId || /\/pullrequest\/(\d+)/i.exec(page.pathname)?.[1];
+      if (!id) throw new Error('Not a pull request.');
+      const context = path && line ? { threadContext: { filePath: `/${path}`, rightFileStart: { line, offset: 1 }, rightFileEnd: { line, offset: 1 } } } : {};
+      const content = !path ? body : (line ? body : `\`${path}\`\n\n${body}`);
+      await write(`${base}/pullRequests/${id}/threads`, { comments: [{ parentCommentId: 0, content, commentType: 1 }], status: 1, ...context }, 'comment');
+      return { inline: Boolean(path && line) };
+    },
+
+    /** Submit a PR review verdict (approve / approve_suggestions / request_changes / reject / reset / comment) on the user's behalf. */
+    async reviewPr({ prId, verdict = 'comment', body = '' }) {
+      const id = prId || /\/pullrequest\/(\d+)/i.exec(page.pathname)?.[1];
+      if (!id) throw new Error('Not a pull request.');
+      const VOTE = { approve: 10, approve_suggestions: 5, reset: 0, request_changes: -5, reject: -10 };
+      if (body && body.trim()) {
+        await write(`${base}/pullRequests/${id}/threads`, { comments: [{ parentCommentId: 0, content: body.trim(), commentType: 1 }], status: 1 }, 'review comment');
+      }
+      if (verdict in VOTE) {
+        const conn = await call(`${origin}/_apis/connectionData`);
+        const me = conn?.authenticatedUser?.id;
+        if (!me) throw new Error('Could not determine your Azure DevOps user ID to submit a PR vote.');
+        await write(`${base}/pullRequests/${id}/reviewers/${enc(me)}`, { id: me, vote: VOTE[verdict] }, 'pull request vote', 'PUT');
+      }
+      return { ok: true, verdict };
+    },
+
+    /** List active/open pull requests in this repository. */
+    async pullRequests() {
+      const r = await call(`${base}/pullRequests`, { 'searchCriteria.status': 'active', $top: 50 });
+      return (r?.value || []).map((p) => {
+        const headSha = p.lastMergeSourceCommit?.commitId || '';
+        const baseSha = p.lastMergeTargetCommit?.commitId || '';
+        const target = branchName(p.targetRefName);
+        const source = p.forkSource ? '' : branchName(p.sourceRefName);
+        return {
+          id: String(p.pullRequestId),
+          title: p.title || `PR #${p.pullRequestId}`,
+          author: p.createdBy?.displayName || p.createdBy?.uniqueName || '',
+          draft: !!p.isDraft,
+          date: p.creationDate || '',
+          source,
+          target,
+          ...(p.forkSource ? { fork: true, sourceLabel: `fork:${branchName(p.sourceRefName)}` } : {}),
+          ...(headSha ? { headSha } : {}),
+          ...(baseSha ? { baseSha } : {}),
+          url: `${loc.origin}/${enc(loc.project)}/_git/${enc(loc.repo)}/pullrequest/${p.pullRequestId}`,
+        };
+      });
     },
 
     async pullRequest() {
@@ -217,8 +259,9 @@ export function azureHost(loc, { fetch: rawFetch = globalThis.fetch.bind(globalT
       const r = await call(`${base}/pullRequests/${id}`);
       const headSha = r.lastMergeSourceCommit?.commitId || '';
       const baseSha = r.lastMergeTargetCommit?.commitId || '';
-      if (!r.forkSource) return { source: branchName(r.sourceRefName), target: branchName(r.targetRefName), ...(headSha ? { headSha } : {}), ...(baseSha ? { baseSha } : {}) };
-      return { source: '', target: branchName(r.targetRefName), fork: true, sourceLabel: `fork:${branchName(r.sourceRefName)}`, headSha, baseSha };
+      const meta = { id: String(r.pullRequestId || id), title: r.title || `PR #${id}`, url: `${loc.origin}/${enc(loc.project)}/_git/${enc(loc.repo)}/pullrequest/${id}` };
+      if (!r.forkSource) return { ...meta, source: branchName(r.sourceRefName), target: branchName(r.targetRefName), ...(headSha ? { headSha } : {}), ...(baseSha ? { baseSha } : {}) };
+      return { ...meta, source: '', target: branchName(r.targetRefName), fork: true, sourceLabel: `fork:${branchName(r.sourceRefName)}`, headSha, baseSha };
     },
 
     /** The organization's other repositories (for "used by"). */

@@ -54,7 +54,7 @@ import { dropConnector, withDependency, dependencyOf, corePaletteItem } from '..
 import { SETUPS, configMarkup, fillConfig, withProperties, keyPrefix } from '../src/core/connector-setup.js';
 import { parseYaml, parseProperties } from '../src/core/properties.js';
 import { deployProblems, newProblems } from '../src/core/readiness.js';
-import { reviewRequest, parseReview, postBody } from '../src/core/pr-review.js';
+import { reviewRequest, parseReview, postBody, formatOverallReview } from '../src/core/pr-review.js';
 import { parseChore, describeChore, choreBranch, choreEdits } from '../src/core/chores.js';
 import { embeddedInPage, proxiedFetch } from '../src/core/host-fetch.js';
 import { suitePath, testName, testMarkup, newSuite, addToSuite, testNamesIn, withMunit } from '../src/core/munit-gen.js';
@@ -116,12 +116,12 @@ function readHash() {
     at: p.get('at'),
     // canonical remote repository URL so copied viewer URLs reopen the same repo in a fresh tab
     repo: p.get('repo'),
-    // merging: from is the source's tip when rev is MERGED; merge shows its files and conflicts
-    from: p.get('from'), merge: p.get('merge'), changes: p.get('changes'),
+    // merging: from is the source's tip when rev is MERGED; merge shows its files and conflicts; pr is the open PR id
+    from: p.get('from'), merge: p.get('merge'), changes: p.get('changes'), pr: p.get('pr'),
   };
 }
 
-const REV_KEYS = ['rev', 'base', 'ref', 'vs', 'into', 'with', 'at', 'from'];
+const REV_KEYS = ['rev', 'base', 'ref', 'vs', 'into', 'with', 'at', 'from', 'pr'];
 let shareableRepo = null;   // canonical remote repo URL (no tokens), kept in hash for fresh-tab sharing
 
 /** Keeps the open commit (rev, base, ref, ...) unless rev is given; rev: null closes it. */
@@ -654,8 +654,9 @@ async function drawRoute() {
     if (seq !== routeSeq) return;
   }
   $('impact-toggle').classList.toggle('active', !!s.impact);
-  $('review-toggle').hidden = !isPrView(s);
+  $('review-toggle').hidden = !rev;
   $('review-toggle').classList.toggle('active', !!s.review);
+  $('prs-toggle').classList.toggle('active', !!currentPr(s));
   $('text-toggle').classList.toggle('active', !!s.text);
   // every view's button shows whether it is the one open, whichever view returns below
   $('grid-toggle').classList.toggle('active', !!s.grid);
@@ -669,7 +670,7 @@ async function drawRoute() {
   const canvasView = !hasSrcRoute && !s.changes && !(s.merge && mergeOf(s)) && !s.grid && !s.search && !s.app && !s.checks && !s.play && !(s.trace && project.flows.has(s.trace));
   paintConnectors(canvasView && (!rev || rev === CHANGES) && (!at || !isSha(at)));
   if (s.impact && rev) return renderImpactRoute();
-  if (s.review && isPrView(s)) return renderReviewRoute(s);
+  if (s.review && rev) return renderReviewRoute(s);
   if (s.text && rev) return renderTextRoute(s);
   if (s.changes) return renderChangesRoute(s, seq);
   if (s.merge && mergeOf(s)) return renderMergeRoute(s, seq);
@@ -2023,8 +2024,9 @@ async function openLink(url, selection = '', text = '', pr = null) {
     if (srcSha) {
       const base = (adapter.mergeBase ? await adapter.mergeBase(tips[at.pr.target], srcSha).catch(() => null) : null) || at.pr.baseSha || null;
       if (base) {
+        if (at.pr.id) activePr = at.pr;
         const file = at.path && live.configFor(at.path) ? at.path : null;
-        return writeHash({ file, rev: srcSha, base, vs: tips[at.pr.target], ref: srcRef, into: at.pr.target }, true);
+        return writeHash({ file, rev: srcSha, base, vs: tips[at.pr.target], ref: srcRef, into: at.pr.target, pr: at.pr.id || null }, true);
       }
     }
   }
@@ -2193,13 +2195,32 @@ function renderImpactRoute() {
   $('main').scrollTop = 0;
 }
 
-// ------------------------------------------------------------------ pull request review
+// ------------------------------------------------------------------ pull requests & AI code review
 
-/** The page's pull request is what is drawn: its source branch (or fork commit) into its target. */
-const isPrView = (s = readHash()) => !!(adapter?.prComment && adapter.pullRequest && s.rev && s.vs
-  && (s.ref === adapter.pullRequest.source || (adapter.pullRequest.fork && s.rev === adapter.pullRequest.headSha))
-  && s.into === adapter.pullRequest.target);
-const reviewKey = (s) => `mfv.review.${projectKey()}|${s.ref}|${s.into}|${s.rev}`;
+let openPrs = [];
+let openPrsLoaded = false;
+let activePr = null;
+let pendingReviewAgent = null;   // { provider, model } chosen from pushBar or PR review header
+let autoStartReview = false;
+
+function currentPr(s = readHash()) {
+  if (s.pr) {
+    const hit = openPrs.find((p) => p.id === s.pr)
+      || (activePr?.id === s.pr ? activePr : null)
+      || (adapter?.pullRequest?.id === s.pr ? adapter.pullRequest : null);
+    if (hit) return hit;
+    return { id: s.pr, title: `PR #${s.pr}`, source: s.ref || '', target: s.into || '' };
+  }
+  const pagePr = adapter?.pullRequest;
+  if (pagePr && s.rev && s.vs && (s.ref === pagePr.source || (pagePr.fork && s.rev === pagePr.headSha)) && s.into === pagePr.target) {
+    return pagePr;
+  }
+  return null;
+}
+
+/** True when the comparison on screen is a real PR (from the PR URL or picked via the PRs menu). */
+const isPrView = (s = readHash()) => !!currentPr(s);
+const reviewKey = (s) => `mfv.review.${projectKey()}|${s.pr || ''}|${s.ref || ''}|${s.into || ''}|${s.rev || ''}`;
 let reviewRun = null;   // {key, ctrl}: the review being written
 
 function reviewOf(s) {
@@ -2207,9 +2228,137 @@ function reviewOf(s) {
 }
 const keepReview = (s, r) => sessionStorage.setItem(reviewKey(s), JSON.stringify(r));
 
+async function reviewAgentOptions() {
+  if (!ask?.listModels) return [];
+  const { providers = [], current } = await ask.listModels().catch(() => ({ providers: [], current: null }));
+  const out = [];
+  for (const p of providers) {
+    const models = p.models?.length ? p.models : [{ id: '', name: 'Default' }];
+    for (const m of models) {
+      out.push({
+        key: `${p.id}::${m.id}`,
+        label: m.id ? `${p.name} · ${m.name}` : p.name,
+        provider: p.id,
+        model: m.id,
+        isCurrent: Boolean(current && current.id === p.id && (current.model || '') === (m.id || '')),
+      });
+    }
+  }
+  out.sort((a, b) => (b.isCurrent ? 1 : 0) - (a.isCurrent ? 1 : 0));
+  return out;
+}
+
+async function refreshOpenPrs({ force = false } = {}) {
+  if (!adapter?.pullRequests) {
+    openPrs = [];
+    openPrsLoaded = true;
+    $('prs-toggle').hidden = true;
+    $('prs-count').hidden = true;
+    return [];
+  }
+  $('prs-toggle').hidden = false;
+  if (openPrsLoaded && !force) return openPrs;
+  try {
+    openPrs = await adapter.pullRequests();
+    openPrsLoaded = true;
+    const count = $('prs-count');
+    count.textContent = String(openPrs.length);
+    count.hidden = openPrs.length === 0;
+  } catch {
+    openPrs = [];
+    openPrsLoaded = true;
+    $('prs-count').hidden = true;
+  }
+  return openPrs;
+}
+
+async function openPullRequest(pr, { openReview = false } = {}) {
+  if (!pr) return;
+  log.branches ??= adapter.branches ? await adapter.branches() : { current: '', branches: [], tips: {} };
+  const tips = log.branches?.tips || {};
+  const srcSha = (pr.source && tips[pr.source]) || pr.headSha || '';
+  const targetSha = (pr.target && tips[pr.target]) || pr.baseSha || '';
+  if (!srcSha || !targetSha) {
+    showEditToast(`Could not resolve commits for PR #${pr.id}.`, { error: true });
+    return;
+  }
+  const base = (adapter.mergeBase ? await adapter.mergeBase(targetSha, srcSha).catch(() => null) : null) || pr.baseSha || targetSha;
+  const srcRef = pr.source || pr.sourceLabel || srcSha.slice(0, 7);
+  activePr = pr;
+  writeHash({
+    file: null,
+    rev: srcSha,
+    base,
+    vs: targetSha,
+    ref: srcRef,
+    into: pr.target,
+    pr: pr.id,
+    ...(openReview ? { review: '1' } : {}),
+  }, true);
+}
+
+async function openPrPicker(anchor) {
+  document.querySelector('.pr-pop')?.remove();
+  const rect = anchor.getBoundingClientRect();
+  const pop = h('div.popover.branch-pop.pr-pop', { style: `top:${Math.round(rect.bottom + 6)}px;right:${Math.max(12, Math.round(window.innerWidth - rect.right))}px` });
+  const close = () => { pop.remove(); document.removeEventListener('mousedown', outside, true); document.removeEventListener('keydown', onKey, true); };
+  const outside = (e) => { if (!pop.contains(e.target) && !anchor.contains(e.target)) close(); };
+  const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  const filter = h('input', { type: 'search', placeholder: 'Filter pull requests…', spellcheck: 'false', 'aria-label': 'Filter pull requests' });
+  const listEl = h('div.pr-pop-list');
+  const statusEl = h('div.muted.pr-pop-empty', 'Loading open pull requests…');
+
+  const drawList = (prs) => {
+    const q = filter.value.trim().toLowerCase();
+    const curId = currentPr()?.id || '';
+    const hits = prs.filter((p) => !q || `#${p.id} ${p.title} ${p.author} ${p.source} ${p.target}`.toLowerCase().includes(q));
+    if (!hits.length) {
+      listEl.replaceChildren(h('div.muted.pr-pop-empty', prs.length ? 'No matching pull requests.' : 'No open pull requests in this repository.'));
+      return;
+    }
+    listEl.replaceChildren(...hits.map((p) => h(`div.pr-pop-item${curId === p.id ? '.active' : ''}`,
+      h('button.pr-pop-main', {
+        type: 'button',
+        onclick: () => { close(); openPullRequest(p); },
+      },
+      h('div.pr-pop-row',
+        h('span.mono.muted', `#${p.id}`),
+        h('strong.pr-pop-title', p.title),
+        p.draft ? h('span.chip.chip-muted', 'Draft') : null),
+      h('div.pr-pop-sub.muted',
+        `${p.source || p.sourceLabel || 'fork'} → ${p.target}${p.author ? ` · ${p.author}` : ''}`)),
+      h('button.pr-pop-rev', {
+        type: 'button',
+        title: `Open PR #${p.id} directly in AI Code Review`,
+        onclick: (e) => { e.stopPropagation(); close(); openPullRequest(p, { openReview: true }); },
+      }, 'Review'))));
+  };
+
+  const refreshBtn = h('button.icon-btn', {
+    type: 'button',
+    title: 'Refresh open pull requests',
+    onclick: async () => {
+      listEl.replaceChildren(statusEl);
+      drawList(await refreshOpenPrs({ force: true }));
+    },
+  }, '↻');
+  pop.append(
+    h('div.pr-pop-head', h('strong', 'Open pull requests'), h('span.spacer'), refreshBtn),
+    filter,
+    listEl);
+  listEl.replaceChildren(statusEl);
+  document.body.append(pop);
+  document.addEventListener('mousedown', outside, true);
+  document.addEventListener('keydown', onKey, true);
+  filter.oninput = () => drawList(openPrs);
+  filter.focus();
+  const prs = await refreshOpenPrs({ force: !openPrsLoaded });
+  if (pop.isConnected) drawList(prs);
+}
+
 /** The canvas elements the review comments on, marked (their comments as the tooltip). */
 function markReview(s) {
-  const r = isPrView(s) ? reviewOf(s) : null;
+  const r = reviewOf(s);
   document.querySelectorAll('#main .review-mark').forEach((el) => { el.classList.remove('review-mark'); delete el.dataset.review; });
   for (const c of r?.comments || []) {
     const el = c.id && !c.dismissed && $('main').querySelector(`[data-id="${CSS.escape(c.id)}"]`);
@@ -2220,35 +2369,195 @@ function markReview(s) {
   }
 }
 
-/** The review: written by Claude Code or Codex on request; each comment edited, posted or dismissed one by one. */
+function verdictOptionsForHost() {
+  if (adapter?.hostKind === 'azure') {
+    return [
+      ['comment', 'Comment only'],
+      ['approve', '✓ Approve PR'],
+      ['approve_suggestions', '✓ Approve with suggestions'],
+      ['request_changes', 'Wait for author'],
+      ['reject', '✕ Reject PR'],
+      ['reset', 'Reset vote'],
+    ];
+  }
+  if (adapter?.hostKind === 'gitlab') {
+    return [
+      ['comment', 'Comment only'],
+      ['approve', '✓ Approve MR'],
+      ['reset', 'Revoke approval'],
+    ];
+  }
+  return [
+    ['comment', 'Comment only'],
+    ['approve', '✓ Approve PR'],
+    ['request_changes', 'Request changes'],
+  ];
+}
+
+const VERDICT_LABEL = {
+  approve: 'Approve PR',
+  approve_suggestions: 'Approve with suggestions',
+  request_changes: 'Request changes',
+  reject: 'Reject PR',
+  reset: 'Reset vote',
+  comment: 'Comment only',
+};
+
+/** Full PR & pre-PR AI code review workbench: pick agent, review per-line + overall, publish on user's behalf, and approve/vote. */
 function renderReviewRoute(s) {
   leaveCanvas();
   $('xml').hidden = true;
   $('panel').hidden = true;
+  $('panel-resize').hidden = true;
   renderDiffTree(null, null);
   const key = reviewKey(s);
   const view = h('div.merge-view.review-view');
   const d = diff;
+  const pr = currentPr(s);
+  const canPublish = Boolean(pr?.id && (adapter?.prComment || adapter?.prReview));
+  const titleText = pr
+    ? `#${pr.id}${pr.title && pr.title !== `PR #${pr.id}` ? ` · ${pr.title}` : ''}`
+    : (s.rev === CHANGES ? `Draft changes${s.ref ? ` (${s.ref})` : ''}` : `${s.ref || (s.rev || '').slice(0, 7)}${s.into ? ` into ${s.into}` : ''}`);
+
+  let agents = [];
+  let selectedAgentKey = pendingReviewAgent ? `${pendingReviewAgent.provider || ''}::${pendingReviewAgent.model || ''}` : '';
+  let publishMode = 'both';   // 'both' | 'overall' | 'inline'
+  let publishVerdict = 'comment';
+  let publishing = false;
+  let publishMsg = '';
+  let publishErr = '';
+  let publishTokenBox = null;
+
+  const chosenAgent = () => {
+    const hit = agents.find((a) => a.key === selectedAgentKey) || agents[0] || null;
+    if (hit) return { provider: hit.provider, model: hit.model, label: hit.label };
+    if (pendingReviewAgent?.provider) return { provider: pendingReviewAgent.provider, model: pendingReviewAgent.model || '', label: pendingReviewAgent.provider };
+    return null;
+  };
+
+  const ensureReviewRecord = () => {
+    let r = reviewOf(s);
+    if (!r) { r = { comments: [], summary: '' }; keepReview(s, r); }
+    return r;
+  };
+
   const start = async () => {
+    const agent = chosenAgent();
     const ctrl = new AbortController();
     reviewRun = { key, ctrl };
+    publishMsg = '';
+    publishErr = '';
     paint();
-    const req = reviewRequest(d, { title: `${s.ref} into ${s.into}` });
+    const req = reviewRequest(d, { title: titleText, includeSummary: true });
     const chat = `review${Math.random().toString(36).slice(2, 10)}`;
-    const r = await ask.run({ chat, text: req.text, files: req.files, signal: ctrl.signal });
-    ask.endChat?.(chat);
+    const r = await ask.run({
+      chat,
+      text: req.text,
+      files: req.files,
+      ...(agent?.provider ? { provider: agent.provider, model: agent.model } : {}),
+      signal: ctrl.signal,
+    });
+    ask.endChat?.(chat, agent?.provider || '');
     if (reviewRun?.key === key) reviewRun = null;
     if (!ctrl.signal.aborted) {
       const parsed = r.error ? { comments: [], error: r.error } : parseReview(r.text, req.elements, d);
-      keepReview(s, { ...parsed, by: r.provider || ask.who() });
+      const saved = {
+        ...parsed,
+        summary: parsed.summary || '',
+        comments: (parsed.comments || []).map((c) => ({ ...c, selected: true })),
+        by: agent?.label || r.provider || ask.who(),
+      };
+      keepReview(s, saved);
     }
     paint();
   };
+
   const open = (c) => {
     if (c.id && d.byId.has(c.id)) return writeHash({ file: c.file, flow: d.byId.get(c.id).flow?.name || null, sel: c.id }, true);
-    if (d.props?.some?.((p) => p.file === c.file) || /\.(ya?ml|properties)$/.test(c.file)) return writeHash({ file: s.file, props: c.file }, true);
+    if (c.file) return writeHash({ file: s.file, src: c.file }, true);
     writeHash({ file: s.file, text: '1' }, true);
   };
+
+  const renderTokenPrompt = (e, retryFn) => {
+    const input = h('input.mono', { type: 'password', placeholder: 'Token', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Token' });
+    return h('div.review-token',
+      h('div', e.message, e.need ? ` Publish with ${e.need}. ` : ' ', h('span.muted', `Kept for this browser session only, sent only to ${e.site.replace(/^\w+:/, '').replace(/^https?:\/\//, '')}.`), ' ',
+        e.tokenUrl ? h('a', { href: e.tokenUrl, target: '_blank', rel: 'noopener' }, 'Create one') : null),
+      h('form.push-token-row', {
+        onsubmit: async (ev) => {
+          ev.preventDefault();
+          if (!input.value.trim()) return;
+          await setWriteToken(e.site, input.value.trim());
+          publishTokenBox = null;
+          retryFn();
+        },
+      }, input, h('button.run-button', { type: 'submit' }, 'Publish with it')));
+  };
+
+  const publishReview = async () => {
+    if (!canPublish || publishing) return;
+    const r = ensureReviewRecord();
+    const pendingInline = (r.comments || []).filter((c) => !c.dismissed && !c.posted && c.selected !== false && c.comment.trim());
+    const wantInline = (publishMode === 'both' || publishMode === 'inline') && pendingInline.length > 0;
+    const wantOverallBody = publishMode === 'both'
+      ? (r.summary || '').trim()
+      : publishMode === 'overall'
+        ? formatOverallReview(r.summary || '', pendingInline)
+        : '';
+    if (!wantInline && !wantOverallBody && publishVerdict === 'comment') {
+      publishErr = 'Write an overall comment, select at least one line comment, or choose a PR verdict (Approve / Request changes).';
+      paint();
+      return;
+    }
+    publishing = true;
+    publishErr = '';
+    publishMsg = '';
+    publishTokenBox = null;
+    paint();
+    try {
+      let postedCount = 0;
+      if (wantInline && adapter.prComment) {
+        for (let i = 0; i < pendingInline.length; i++) {
+          const c = pendingInline[i];
+          publishMsg = `Posting comment ${i + 1} of ${pendingInline.length}…`;
+          paint();
+          const res = await adapter.prComment({ prId: pr.id, path: c.file, line: c.line, body: postBody(c) });
+          c.posted = res.inline ? 'inline' : 'general';
+          postedCount++;
+          keepReview(s, r);
+        }
+      }
+      if (publishVerdict !== 'comment' && adapter.prReview) {
+        publishMsg = `Submitting ${VERDICT_LABEL[publishVerdict] || publishVerdict}…`;
+        paint();
+        await adapter.prReview({ prId: pr.id, verdict: publishVerdict, body: wantOverallBody });
+      } else if (wantOverallBody) {
+        publishMsg = 'Posting overall review comment…';
+        paint();
+        if (adapter.prReview) await adapter.prReview({ prId: pr.id, verdict: 'comment', body: wantOverallBody });
+        else if (adapter.prComment) await adapter.prComment({ prId: pr.id, path: '', line: null, body: wantOverallBody });
+      }
+      if (publishMode === 'overall' && pendingInline.length) {
+        for (const c of pendingInline) c.posted = 'overall';
+        keepReview(s, r);
+      }
+      const parts = [];
+      if (postedCount) parts.push(`${plural(postedCount, 'inline comment')} posted`);
+      if (wantOverallBody) parts.push('overall comment posted');
+      if (publishVerdict !== 'comment') parts.push(`${VERDICT_LABEL[publishVerdict] || publishVerdict} submitted`);
+      publishMsg = `✓ Published on PR #${pr.id}: ${parts.join(' · ')}`;
+    } catch (e) {
+      if (e.code === 'token') {
+        publishTokenBox = renderTokenPrompt(e, publishReview);
+      } else {
+        publishErr = e.message || 'Could not publish review.';
+      }
+    } finally {
+      publishing = false;
+      paint();
+    }
+  };
+
   const commentView = (r, c) => {
     const text = h('textarea.review-text', { rows: Math.min(6, Math.max(2, Math.ceil(c.comment.length / 90))), spellcheck: 'true', 'aria-label': 'Comment' }, c.comment);
     text.value = c.comment;
@@ -2258,12 +2567,12 @@ function renderReviewRoute(s) {
     const status = h('span.review-status');
     const tokenBox = h('div.review-token');
     const post = async () => {
-      if (!c.comment.trim()) return;
+      if (!c.comment.trim() || !pr?.id) return;
       button.disabled = true;
       button.textContent = 'Posting…';
       status.textContent = '';
       try {
-        const res = await adapter.prComment({ path: c.file, line: c.line, body: postBody(c) });
+        const res = await adapter.prComment({ prId: pr.id, path: c.file, line: c.line, body: postBody(c) });
         c.posted = res.inline ? 'inline' : 'general';
         keepReview(s, r);
         paint();
@@ -2271,45 +2580,147 @@ function renderReviewRoute(s) {
         button.disabled = false;
         button.textContent = 'Post';
         if (e.code !== 'token') { status.textContent = e.message; return; }
-        const input = h('input.mono', { type: 'password', placeholder: 'Token', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Token' });
-        tokenBox.replaceChildren(h('div', e.message, e.need ? ` Post with ${e.need}. ` : ' ', h('span.muted', `Kept for this browser session only, sent only to ${e.site.replace(/^\w+:/, '').replace(/^https?:\/\//, '')}.`), ' ',
-          e.tokenUrl ? h('a', { href: e.tokenUrl, target: '_blank', rel: 'noopener' }, 'Create one') : null),
-        h('form.push-token-row', { onsubmit: async (ev) => { ev.preventDefault(); if (!input.value.trim()) return; await setWriteToken(e.site, input.value.trim()); tokenBox.replaceChildren(); post(); } },
-          input, h('button.run-button', { type: 'submit' }, 'Post with it')));
-        input.focus();
+        tokenBox.replaceChildren(renderTokenPrompt(e, post));
       }
     };
     const button = h('button.run-button', { onclick: post }, 'Post');
-    if (c.posted) actions.append(h('span.muted', c.posted === 'inline' ? '✓ Posted' : '✓ Posted on the pull request (the line is not in its diff)'));
-    else actions.append(button, h('button', { onclick: () => { c.dismissed = true; keepReview(s, r); paint(); } }, 'Dismiss'), status);
+    if (c.posted) {
+      actions.append(h('span.muted', c.posted === 'inline' ? '✓ Posted inline' : c.posted === 'overall' ? '✓ Included in overall review' : '✓ Posted on the pull request'));
+    } else {
+      if (canPublish) actions.append(button);
+      actions.append(h('button', { onclick: () => { c.dismissed = true; keepReview(s, r); paint(); } }, 'Dismiss'), status);
+    }
+    const check = canPublish && !c.posted
+      ? h('input.review-pick', {
+        type: 'checkbox',
+        checked: c.selected !== false,
+        title: 'Include in Publish review',
+        onchange: (ev) => { c.selected = ev.target.checked; keepReview(s, r); paint(); },
+      })
+      : null;
     const where = `${c.file.split('/').pop()}${c.line ? `:${c.line}` : ''}`;
     const fileOnly = c.label === c.file.split('/').pop();
     return h(`li.review-item.sev-${c.severity}`,
-      h('div.review-where', h('span.review-sev', c.severity), h('a', { onclick: () => open(c) }, fileOnly ? where : c.label), fileOnly ? null : h('span.muted.mono', where)),
+      h('div.review-where', check, h('span.review-sev', c.severity), h('a', { onclick: () => open(c) }, fileOnly ? where : c.label), fileOnly ? null : h('span.muted.mono', where)),
       text, actions, tokenBox);
   };
+
   function paint() {
     if (!view.isConnected) return;
     const r = reviewOf(s);
-    const who = ask?.who?.() || '';
+    const agent = chosenAgent();
+    const who = agent?.label || ask?.who?.() || '';
     const running = reviewRun?.key === key;
     const shown = (r?.comments || []).filter((c) => !c.dismissed);
+    const selectedCount = shown.filter((c) => !c.posted && c.selected !== false).length;
+
+    const agentSelect = h('select.review-agent-select', {
+      title: 'Choose which local AI CLI runs the code review',
+      'aria-label': 'AI agent for code review',
+      disabled: running,
+      onchange: (e) => { selectedAgentKey = e.target.value; paint(); },
+    }, agents.length
+      ? agents.map((a) => h('option', { value: a.key, selected: a.key === (selectedAgentKey || agents[0]?.key) }, a.label))
+      : [h('option', { value: '' }, who || 'Default AI agent')]);
+    if (agents.length) agentSelect.value = selectedAgentKey || agents[0].key;
+
+    const modeSelect = canPublish ? h('select.review-mode-select', {
+      title: 'Choose whether to post per-line comments, an overall summary, or both',
+      'aria-label': 'Publish format',
+      disabled: publishing,
+      onchange: (e) => { publishMode = e.target.value; paint(); },
+    },
+    h('option', { value: 'both' }, `Per-line (${selectedCount}) + overall`),
+    h('option', { value: 'overall' }, 'Overall summary only'),
+    h('option', { value: 'inline' }, `Per-line only (${selectedCount})`)) : null;
+    if (modeSelect) modeSelect.value = publishMode;
+
+    const verdictSelect = canPublish ? h('select.review-verdict-select', {
+      title: 'Pull request decision to submit on your behalf',
+      'aria-label': 'Pull request verdict',
+      disabled: publishing,
+      onchange: (e) => { publishVerdict = e.target.value; paint(); },
+    }, verdictOptionsForHost().map(([val, lbl]) => h('option', { value: val }, lbl))) : null;
+    if (verdictSelect) verdictSelect.value = publishVerdict;
+
+    const publishLabel = publishing
+      ? (publishMsg || 'Publishing…')
+      : publishVerdict === 'approve' ? 'Publish & Approve PR'
+        : publishVerdict === 'approve_suggestions' ? 'Publish & Approve w/ suggestions'
+          : publishVerdict === 'request_changes' ? (adapter?.hostKind === 'azure' ? 'Publish & Wait for author' : 'Publish & Request changes')
+            : publishVerdict === 'reject' ? 'Publish & Reject PR'
+              : publishVerdict === 'reset' ? 'Reset PR vote'
+                : 'Publish review on my behalf';
+
+    const summaryTa = h('textarea.review-summary-ta', {
+      rows: 3,
+      placeholder: canPublish
+        ? 'Overall review summary (auto-filled by the AI agent, or write your own to publish with your PR decision)…'
+        : 'Overall review summary (auto-filled by the AI agent)…',
+      spellcheck: 'true',
+      disabled: publishing,
+    });
+    summaryTa.value = r?.summary || '';
+    summaryTa.oninput = () => {
+      const rec = ensureReviewRecord();
+      rec.summary = summaryTa.value;
+      keepReview(s, rec);
+    };
+
+    const publishCard = (canPublish || r) ? h('section.review-publish-card',
+      h('div.review-publish-head',
+        h('strong', canPublish ? `Overall review & decision · PR #${pr.id}` : 'Pre-PR self-review summary'),
+        r?.verdict ? h('span.chip', { title: 'Agent recommendation (you choose the final verdict before publishing)' }, `AI suggests: ${VERDICT_LABEL[r.verdict] || r.verdict}`) : null,
+        pr?.url ? h('a.muted', { href: pr.url, target: '_blank', rel: 'noopener', style: 'margin-left:auto;font-size:12px' }, 'Open PR on host ↗') : null),
+      summaryTa,
+      canPublish
+        ? h('div.review-publish-bar',
+          modeSelect,
+          verdictSelect,
+          h('button.fh-btn-primary', { type: 'button', disabled: publishing, onclick: publishReview }, publishLabel),
+          h('span.muted.review-behalf-note', 'Posts under your own signed-in account only when you click Publish.'))
+        : h('div.review-publish-bar',
+          h('button', {
+            type: 'button',
+            onclick: (e) => {
+              const md = formatOverallReview(summaryTa.value, shown);
+              navigator.clipboard?.writeText(md);
+              e.target.textContent = 'Copied summary';
+              setTimeout(() => { e.target.textContent = 'Copy summary for PR'; }, 2000);
+            },
+          }, 'Copy summary for PR'),
+          h('span.muted', 'Pre-PR self-review — fix findings in your draft or push to open a PR.')),
+      publishMsg && !publishing ? h('div.review-publish-ok', publishMsg) : null,
+      publishErr ? h('p.notice', publishErr) : null,
+      publishTokenBox) : null;
+
     view.replaceChildren(...[
       h('div.merge-head',
-        h('strong', `${s.ref} into ${s.into}`),
-        h('span.muted', running ? `${who} is reviewing…` : r && !r.error ? `${plural(shown.length, 'comment')}${r.by ? ` · ${r.by}` : ''}` : ''),
+        h('strong', titleText),
+        h('span.muted', running ? `${who || 'AI'} is reviewing…` : r && !r.error ? `${plural(shown.length, 'comment')}${r.by ? ` · ${r.by}` : ''}` : ''),
         h('span.spacer'),
+        agentSelect,
         running ? h('button', { onclick: () => reviewRun?.ctrl.abort() }, 'Stop')
-          : h('button.run-button', { onclick: start }, r ? 'Review again' : `Review with ${who || 'AI'}`)),
+          : h('button.run-button', { onclick: start }, r ? 'Review again' : 'Run AI review')),
       r?.error ? h('p.notice', r.error) : null,
-      r && !r.error && !shown.length && !running ? h('p.muted', 'No comments.') : null,
+      publishCard,
+      r && !r.error && !shown.length && !running ? h('p.muted', 'No line comments — looks clean.') : null,
       shown.length ? h('ul.review-list', shown.map((c) => commentView(r, c))) : null].filter(Boolean));
   }
+
   $('main').replaceChildren(view);
   $('main').scrollTop = 0;
   paint();
-  // which assistant answers, once the helper has said
-  if (!ask?.who?.()) ask?.ready?.().then(paint, () => {});
+  reviewAgentOptions().then((list) => {
+    agents = list;
+    if (!selectedAgentKey && list[0]) selectedAgentKey = list[0].key;
+    paint();
+    if (autoStartReview) {
+      autoStartReview = false;
+      pendingReviewAgent = null;
+      start();
+    }
+  });
 }
 
 // ------------------------------------------------------------------ shared library flows
@@ -3020,6 +3431,22 @@ function mergePushBar(s, m, files, task) {
       return r;
     },
     prUrl: (b, target, title) => adapter.prUrl(b, target, title),
+    reviewAgents: reviewAgentOptions,
+    onReview: async (b, target, agent) => {
+      pendingReviewAgent = agent || null;
+      autoStartReview = true;
+      log.branches ??= adapter.branches ? await adapter.branches() : { current: '', branches: [], tips: {} };
+      const tips = log.branches?.tips || {};
+      const srcSha = tips[b];
+      const targetSha = tips[target];
+      if (!srcSha || !targetSha) {
+        autoStartReview = false;
+        showEditToast(`Push ${b} first to review it against ${target}.`, { error: true });
+        return;
+      }
+      const base = (adapter.mergeBase ? await adapter.mergeBase(targetSha, srcSha).catch(() => null) : null) || targetSha;
+      writeHash({ file: null, rev: srcSha, base, vs: targetSha, ref: b, into: target, review: '1' }, true);
+    },
     setToken: setWriteToken,
     onPushed: (r, target) => {
       if (task) sessionStorage.removeItem(taskKey(names.target, names.source));   // done: a later merge of the two is not this task
@@ -4022,6 +4449,27 @@ function pushBar(branch, store, pushed, redraw) {
       return r;
     },
     prUrl: (b, target, title) => adapter.prUrl(b, target, title),
+    reviewAgents: reviewAgentOptions,
+    onReview: async (b, target, agent) => {
+      pendingReviewAgent = agent || null;
+      autoStartReview = true;
+      const curHash = readHash();
+      if (store.size > 0) {
+        writeHash({ file: curHash.file, rev: CHANGES, ref: branch === log.branches?.current ? null : branch, into: target, review: '1' }, true);
+        return;
+      }
+      log.branches ??= adapter.branches ? await adapter.branches() : { current: '', branches: [], tips: {} };
+      const tips = log.branches?.tips || {};
+      const srcSha = tips[b];
+      const targetSha = tips[target];
+      if (!srcSha || !targetSha) {
+        autoStartReview = false;
+        showEditToast(`Could not compare ${b} into ${target}.`, { error: true });
+        return;
+      }
+      const base = (adapter.mergeBase ? await adapter.mergeBase(targetSha, srcSha).catch(() => null) : null) || targetSha;
+      writeHash({ file: null, rev: srcSha, base, vs: targetSha, ref: b, into: target, review: '1' }, true);
+    },
     setToken: setWriteToken,
     onPushed: async (r, target) => {
       if (r.branch === branch) {
@@ -4065,6 +4513,12 @@ async function showPalette() {
           run: () => (isDwl ? openDwl(resRel) : writeHash({ file: s.file, flow: s.flow, src: p }, true)),
         };
       }),
+    ...openPrs.map((p) => ({
+      group: 'Pull requests',
+      label: `#${p.id} ${p.title}`,
+      hint: `${p.source || p.sourceLabel || 'fork'} → ${p.target}`,
+      run: () => openPullRequest(p),
+    })),
     ...branches.filter((b) => b !== current).map((b) => ({
       group: 'Compare a branch with yours', label: b,
       run: () => writeHash({ file: s.file, rev: tips[b], base: tips[current] || 'HEAD', ref: b, with: current }, true),
@@ -4516,6 +4970,8 @@ function setupControls() {
     if (!diff) paintCanvas(rendered.file);
   };
   $('grid-toggle').hidden = !adapter.history;
+  $('prs-toggle').hidden = !adapter.pullRequests;
+  $('prs-toggle').onclick = () => openPrPicker($('prs-toggle'));
   showChecksCount();
   $('overview-toggle').onclick = () => {
     const s = readHash();
@@ -4665,6 +5121,9 @@ async function open(a) {
   readinessCache.clear();
   dwlLast.clear();
   servicesCache = null;
+  openPrs = [];
+  openPrsLoaded = false;
+  activePr = a.pullRequest || null;
   Object.assign(log, { ref: null, all: null, file: null, filePath: null, branches: null });
   const saved = prefs.get('env');
   env = live.environments.includes(saved) ? saved : live.environments.find((e) => e === 'local') || live.environments[0] || null;
@@ -4675,6 +5134,7 @@ async function open(a) {
   showWhere();
   await applySecretsEverywhere();
   route();
+  refreshOpenPrs();
   // Do not fire speculative background warm() on every open (saves ~140 reqs/open or ~19 Bitbucket ZIPs); warmed lazily on search.
   if (ask.wasOpen()) ask.open();
 }

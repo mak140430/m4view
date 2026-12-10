@@ -101,16 +101,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self.send_response(204)
         self.cors()
-        self.send_header("Access-Control-Allow-Methods", "GET, POST")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT")
         self.end_headers()
 
     def json(self, obj):
         self.send(200, json.dumps(obj))
 
+    def do_PUT(self):
+        url = urllib.parse.urlparse(self.path)
+        path = urllib.parse.unquote(url.path)
+        opts = self.server.opts
+        m = re.match(rf"^/{re.escape(opts.org)}/([^/]+)/_apis/git/repositories/([^/]+)/pullRequests/(\d+)/reviewers/([^/]+)$", path)
+        if not m or m.group(1) != opts.project or m.group(2) not in self.server.repos:
+            return self.send(404, "{}")
+        if opts.require_token and not (self.headers.get("Authorization") or "").startswith("Basic "):
+            return self.send(401, "", "text/html")
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
+        ev = {"type": "vote", "repo": m.group(2), "prId": m.group(3), "reviewer": m.group(4), "vote": body.get("vote")}
+        self.server.events.append(ev)
+        return self.json({"id": m.group(4), "vote": body.get("vote", 0)})
+
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
         path = urllib.parse.unquote(url.path)
         opts = self.server.opts
+        mt = re.match(rf"^/{re.escape(opts.org)}/([^/]+)/_apis/git/repositories/([^/]+)/pullRequests/(\d+)/threads$", path)
+        if mt and mt.group(1) == opts.project and mt.group(2) in self.server.repos:
+            if opts.require_token and not (self.headers.get("Authorization") or "").startswith("Basic "):
+                return self.send(401, "", "text/html")
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
+            ev = {"type": "thread", "repo": mt.group(2), "prId": mt.group(3), "body": body}
+            self.server.events.append(ev)
+            return self.send(201, json.dumps({"id": len(self.server.events), **body}))
         m = re.match(rf"^/{re.escape(opts.org)}/([^/]+)/_apis/git/repositories/([^/]+)/pushes$", path)
         if not m or m.group(1) != opts.project or m.group(2) not in self.server.repos:
             return self.send(404, "{}")
@@ -156,6 +178,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not path.startswith(prefix):
             return self.send(404, "{}")
         rest = path[len(prefix):]
+        if rest == "_mock/events":
+            return self.json({"events": self.server.events})
+        if rest == "_apis/connectionData":
+            return self.json({"authenticatedUser": {"id": "mock-user-id-1", "providerDisplayName": "Mock Reviewer"}})
         if rest == "_apis/git/repositories":
             # an empty repository has no default branch (Azure DevOps leaves it out)
             return self.json({"value": [{"name": n, "project": {"name": opts.project}, "isDisabled": False,
@@ -228,10 +254,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if m4:
             c = commit_json(repo, m4.group(1), int(q.get("changeCount", "0") or 0))
             return self.json(c) if c else self.send(404, "{}")
+        if sub == "/pullRequests":
+            prs = []
+            for pid, (source, target) in self.server.prs.items():
+                prs.append({
+                    "pullRequestId": int(pid),
+                    "title": f"PR #{pid}: {source} -> {target}",
+                    "createdBy": {"displayName": "Alice Dev"},
+                    "creationDate": "2026-12-10T12:00:00Z",
+                    "isDraft": False,
+                    "sourceRefName": "refs/heads/" + source,
+                    "targetRefName": "refs/heads/" + target,
+                    "lastMergeSourceCommit": {"commitId": names.get(source, "")},
+                    "lastMergeTargetCommit": {"commitId": names.get(target, "")},
+                })
+            return self.json({"value": prs})
         m5 = re.match(r"^/pullRequests/(\d+)$", sub)
         if m5 and m5.group(1) in self.server.prs:
             source, target = self.server.prs[m5.group(1)]
-            return self.json({"pullRequestId": int(m5.group(1)), "sourceRefName": "refs/heads/" + source, "targetRefName": "refs/heads/" + target})
+            return self.json({
+                "pullRequestId": int(m5.group(1)),
+                "title": f"PR #{m5.group(1)}: {source} -> {target}",
+                "sourceRefName": "refs/heads/" + source,
+                "targetRefName": "refs/heads/" + target,
+                "lastMergeSourceCommit": {"commitId": names.get(source, "")},
+                "lastMergeTargetCommit": {"commitId": names.get(target, "")},
+            })
         return self.send(404, "{}")
 
 
@@ -248,6 +296,7 @@ def main():
     server.opts = opts
     server.repos = {os.path.basename(os.path.normpath(r)): r for r in opts.repos}
     server.prs = {k: tuple(v.split(":", 1)) for k, v in (p.split("=", 1) for p in opts.pr)}
+    server.events = []
     print(json.dumps({"port": server.server_address[1]}), flush=True)
     server.serve_forever()
 

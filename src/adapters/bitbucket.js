@@ -195,20 +195,61 @@ export function bitbucketHost(loc, { fetch: rawFetch = globalThis.fetch.bind(glo
 
     prUrl: (branch, target) => `https://bitbucket.org/${enc(loc.workspace)}/${enc(loc.repo)}/pull-requests/new?source=${enc(branch)}&dest=${enc(target)}`,
 
-    /** A comment on the page's pull request at a line of a file's new version. -> {inline} */
-    async comment({ path, line, body }) {
-      const id = loc.rest[0] === 'pull-requests' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null;
-      if (!id) throw new Error('Not a pull request page.');
+    /** A comment on a pull request at a line of a file's new version, or overall when path/line omitted. -> {inline} */
+    async comment({ path, line, body, prId }) {
+      const id = prId || (loc.rest[0] === 'pull-requests' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null);
+      if (!id) throw new Error('Not a pull request.');
       const t = writeTokens[tokenSite];
       const need = 'an API token with write:pullrequest:bitbucket (entered as email:token), or a repository access token with Pull requests: Write';
       if (!t) throw needToken('Bitbucket takes comments from here only with a token.', tokenSite, tokenUrl, need);
       const r = await limit(() => fetch(`${base}/pullrequests/${id}/comments`, { method: 'POST', credentials: 'omit',
-        body: JSON.stringify({ content: { raw: body }, ...(line ? { inline: { path, to: line } } : {}) }),
+        body: JSON.stringify({ content: { raw: body }, ...(path && line ? { inline: { path, to: line } } : {}) }),
         headers: { 'Content-Type': 'application/json', Authorization: t.includes(':') ? `Basic ${btoa(t)}` : `Bearer ${t}` } }));
       if (r.status === 401 || r.status === 403) throw needToken('Bitbucket refused the token for comments.', tokenSite, tokenUrl, need);
       const json = await r.json().catch(() => null);
       if (!r.ok) throw new Error(`Bitbucket answered ${r.status}${json?.error?.message ? `: ${json.error.message}` : ''}`);
-      return { inline: !!line };
+      return { inline: Boolean(path && line) };
+    },
+
+    async reviewPr({ prId, verdict = 'comment', body = '' }) {
+      const id = prId || (loc.rest[0] === 'pull-requests' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null);
+      if (!id) throw new Error('Not a pull request.');
+      const t = writeTokens[tokenSite];
+      const need = 'an API token with write:pullrequest:bitbucket (entered as email:token), or a repository access token with Pull requests: Write';
+      if (!t) throw needToken('Bitbucket takes reviews from here only with a token.', tokenSite, tokenUrl, need);
+      const headers = { 'Content-Type': 'application/json', Authorization: t.includes(':') ? `Basic ${btoa(t)}` : `Bearer ${t}` };
+      const req = async (url, method, payload) => {
+        const r = await limit(() => fetch(url, { method, credentials: 'omit', headers, ...(payload ? { body: JSON.stringify(payload) } : {}) }));
+        if (r.status === 401 || r.status === 403) throw needToken('Bitbucket refused the token for PR review.', tokenSite, tokenUrl, need);
+        const json = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(`Bitbucket answered ${r.status}${json?.error?.message ? `: ${json.error.message}` : ''}`);
+      };
+      if (body && body.trim()) await req(`${base}/pullrequests/${id}/comments`, 'POST', { content: { raw: body.trim() } });
+      if (verdict === 'approve' || verdict === 'approve_suggestions') await req(`${base}/pullrequests/${id}/approve`, 'POST');
+      else if (verdict === 'request_changes' || verdict === 'reject') await req(`${base}/pullrequests/${id}/request-changes`, 'POST');
+      else if (verdict === 'reset') await req(`${base}/pullrequests/${id}/approve`, 'DELETE').catch(() => {});
+      return { ok: true, verdict };
+    },
+
+    async pullRequests() {
+      const list = await call(`${base}/pullrequests?state=OPEN&pagelen=50`, { all: true });
+      return (list || []).map((p) => {
+        const same = p.source?.repository?.full_name === p.destination?.repository?.full_name;
+        const srcName = p.source?.branch?.name || '';
+        return {
+          id: String(p.id),
+          title: p.title || `PR #${p.id}`,
+          author: p.author?.display_name || p.author?.nickname || '',
+          draft: !!p.draft,
+          date: p.updated_on || p.created_on || '',
+          source: same ? srcName : '',
+          target: p.destination?.branch?.name || '',
+          ...(!same ? { fork: true, sourceLabel: p.source?.repository?.full_name && srcName ? `${p.source.repository.full_name}:${srcName}` : (srcName || 'fork') } : {}),
+          ...(p.source?.commit?.hash ? { headSha: p.source.commit.hash } : {}),
+          ...(p.destination?.commit?.hash ? { baseSha: p.destination.commit.hash } : {}),
+          url: p.links?.html?.href || `https://bitbucket.org/${enc(loc.workspace)}/${enc(loc.repo)}/pull-requests/${p.id}`,
+        };
+      });
     },
 
     async pullRequest() {
@@ -218,9 +259,10 @@ export function bitbucketHost(loc, { fetch: rawFetch = globalThis.fetch.bind(glo
       const srcName = p.source?.branch?.name || '';
       const headSha = p.source?.commit?.hash || '';
       const baseSha = p.destination?.commit?.hash || '';
-      if (same) return { source: srcName, target: p.destination.branch.name, ...(headSha ? { headSha } : {}), ...(baseSha ? { baseSha } : {}) };
+      const meta = { id: String(p.id), title: p.title || `PR #${p.id}`, url: p.links?.html?.href || '' };
+      if (same) return { ...meta, source: srcName, target: p.destination.branch.name, ...(headSha ? { headSha } : {}), ...(baseSha ? { baseSha } : {}) };
       const label = p.source?.repository?.full_name && srcName ? `${p.source.repository.full_name}:${srcName}` : (srcName || 'fork');
-      return { source: '', target: p.destination.branch.name, fork: true, sourceLabel: label, headSha, baseSha };
+      return { ...meta, source: '', target: p.destination.branch.name, fork: true, sourceLabel: label, headSha, baseSha };
     },
 
     async sibling(name) {

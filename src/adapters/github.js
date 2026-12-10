@@ -230,12 +230,11 @@ export function githubHost(loc, { fetch: rawFetch = globalThis.fetch.bind(global
     prUrl: (branch, target, title = '') => `https://github.com/${enc(loc.owner)}/${enc(loc.repo)}/compare/${target.split('/').map(enc).join('/')}...${branch.split('/').map(enc).join('/')}?expand=1${title ? `&title=${enc(title)}` : ''}`,
 
     /**
-     * A comment on the page's pull request at a line of the new version of a file; where that line is not in its diff
-     * (GitHub takes those only on changed lines), a comment on the pull request naming the line. -> {inline}
+     * A comment on a pull request at a line of the new version of a file, or an overall comment when path/line omitted. -> {inline}
      */
-    async comment({ path, line, body }) {
-      const n = loc.rest[0] === 'pull' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null;
-      if (!n) throw new Error('Not a pull request page.');
+    async comment({ path, line, body, prId }) {
+      const n = prId || (loc.rest[0] === 'pull' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null);
+      if (!n) throw new Error('Not a pull request.');
       const t = writeTokens['github.com'] || token;
       const need = `a fine-grained token with Pull requests: Read and write on ${loc.owner}/${loc.repo}`;
       if (!t) throw askToken('GitHub takes comments from here only with a token.', 'github.com', TOKEN_URL, need);
@@ -247,24 +246,66 @@ export function githubHost(loc, { fetch: rawFetch = globalThis.fetch.bind(global
         if (r.status === 403 || r.status === 404) throw askToken('The token cannot comment on this pull request.', 'github.com', TOKEN_URL, need);
         return { r, json };
       };
-      const pr = await call(`${base}/pulls/${n}`);
-      if (line) {
+      if (path && line) {
+        const pr = await call(`${base}/pulls/${n}`);
         const { r, json } = await post(`${base}/pulls/${n}/comments`, { body, commit_id: pr.head.sha, path, line, side: 'RIGHT' });
         if (r.ok) return { inline: true };
         if (r.status !== 422) throw new Error(`GitHub answered ${r.status}${json?.message ? `: ${json.message}` : ''}`);
       }
-      const { r, json } = await post(`${base}/issues/${n}/comments`, { body: `\`${path}${line ? `:${line}` : ''}\`\n\n${body}` });
+      const content = !path ? body : `\`${path}${line ? `:${line}` : ''}\`\n\n${body}`;
+      const { r, json } = await post(`${base}/issues/${n}/comments`, { body: content });
       if (!r.ok) throw new Error(`GitHub answered ${r.status}${json?.message ? `: ${json.message}` : ''}`);
       return { inline: false };
+    },
+
+    /** Submit a PR review (APPROVE / REQUEST_CHANGES / COMMENT) on GitHub. */
+    async reviewPr({ prId, verdict = 'comment', body = '' }) {
+      const n = prId || (loc.rest[0] === 'pull' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null);
+      if (!n) throw new Error('Not a pull request.');
+      const t = writeTokens['github.com'] || token;
+      const need = `a fine-grained token with Pull requests: Read and write on ${loc.owner}/${loc.repo}`;
+      if (!t) throw askToken('GitHub takes reviews from here only with a token.', 'github.com', TOKEN_URL, need);
+      const EVENT = { approve: 'APPROVE', approve_suggestions: 'APPROVE', request_changes: 'REQUEST_CHANGES', reject: 'REQUEST_CHANGES', comment: 'COMMENT' };
+      const event = EVENT[verdict] || 'COMMENT';
+      const payload = { event, body: body.trim() || (event === 'REQUEST_CHANGES' ? 'Changes requested via M4View.' : '') };
+      const r = await limit(() => fetch(`${base}/pulls/${n}/reviews`, {
+        method: 'POST', credentials: 'omit', body: JSON.stringify(payload),
+        headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', Authorization: `Bearer ${t}` },
+      }));
+      const json = await r.json().catch(() => null);
+      if (r.status === 401) throw askToken('GitHub refused the token (expired or revoked).', 'github.com', TOKEN_URL, need);
+      if (r.status === 403 || r.status === 404) throw askToken('The token cannot submit reviews on this pull request.', 'github.com', TOKEN_URL, need);
+      if (!r.ok) throw new Error(`GitHub answered ${r.status}${json?.message ? `: ${json.message}` : ''}`);
+      return { ok: true, verdict };
+    },
+
+    async pullRequests() {
+      const list = await call(`${base}/pulls?state=open&per_page=50`);
+      return (list || []).map((p) => {
+        const same = p.head?.repo?.full_name === p.base?.repo?.full_name;
+        return {
+          id: String(p.number),
+          title: p.title || `PR #${p.number}`,
+          author: p.user?.login || '',
+          draft: !!p.draft,
+          date: p.updated_at || p.created_at || '',
+          source: same ? p.head.ref : '',
+          target: p.base.ref,
+          ...(!same ? { fork: true, sourceLabel: p.head?.label || p.head?.ref || 'fork' } : {}),
+          ...(p.head?.sha ? { headSha: p.head.sha } : {}),
+          ...(p.base?.sha ? { baseSha: p.base.sha } : {}),
+          url: p.html_url || `https://github.com/${enc(loc.owner)}/${enc(loc.repo)}/pull/${p.number}`,
+        };
+      });
     },
 
     async pullRequest() {
       if (loc.rest[0] !== 'pull' || !/^\d+$/.test(loc.rest[1] || '')) return null;
       const p = await call(`${base}/pulls/${loc.rest[1]}`);
       const same = p.head?.repo?.full_name === p.base?.repo?.full_name;
-      if (same) return { source: p.head.ref, target: p.base.ref, ...(p.head?.sha ? { headSha: p.head.sha } : {}), ...(p.base?.sha ? { baseSha: p.base.sha } : {}) };
-      // Fork PR: head commit SHA lives in the upstream repository's object store (refs/pull/<n>/head) and can be diffed directly.
-      return { source: '', target: p.base.ref, fork: true, sourceLabel: p.head?.label || p.head?.ref || 'fork', headSha: p.head?.sha || '', baseSha: p.base?.sha || '' };
+      const meta = { id: String(p.number), title: p.title || `PR #${p.number}`, url: p.html_url || '' };
+      if (same) return { ...meta, source: p.head.ref, target: p.base.ref, ...(p.head?.sha ? { headSha: p.head.sha } : {}), ...(p.base?.sha ? { baseSha: p.base.sha } : {}) };
+      return { ...meta, source: '', target: p.base.ref, fork: true, sourceLabel: p.head?.label || p.head?.ref || 'fork', headSha: p.head?.sha || '', baseSha: p.base?.sha || '' };
     },
 
     async sibling(name) {

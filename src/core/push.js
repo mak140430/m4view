@@ -25,6 +25,29 @@ export function renderPushBar(opts) {
   let target = opts.pushed?.target || opts.target;
   let title = opts.pushed?.title || opts.message;
 
+  const buildReviewPicker = (getBranch, getTarget, label = 'Review with AI') => {
+    if (!opts.onReview) return null;
+    const select = h('select.review-agent-select', { title: 'AI agent to run code review', 'aria-label': 'AI agent for code review' },
+      h('option', { value: '' }, 'Default agent'));
+    const go = h('button', {
+      type: 'button',
+      title: 'Run an AI code review against the target branch before opening the PR',
+      onclick: () => {
+        const val = select.value;
+        const idx = val.indexOf('::');
+        const agent = idx >= 0 ? { provider: val.slice(0, idx), model: val.slice(idx + 2) } : null;
+        opts.onReview(getBranch(), getTarget(), agent);
+      },
+    }, label);
+    const wrap = h('span.push-review-group', select, go);
+    opts.reviewAgents?.().then((agents) => {
+      if (!agents?.length) return;
+      select.replaceChildren(...agents.map((a) => h('option', { value: a.key }, a.label)));
+      if (agents[0]) select.value = agents[0].key;
+    }).catch(() => {});
+    return wrap;
+  };
+
   function form() {
     const message = h('input.push-message', { value: opts.message, spellcheck: 'true', placeholder: 'What the change does (the commit message)', 'aria-label': 'Commit message' });
     // a nameable branch is a new one, cut from the branch the changes were made on (which is not changed)
@@ -79,7 +102,8 @@ export function renderPushBar(opts) {
       opts.onPushed?.({ ...r, title }, target);
       done({ ...r, title });
     };
-    root.replaceChildren(...[message, name && h('label.push-branch-field', h('span.muted', 'New branch'), name), button, why, ask].filter(Boolean));
+    const preReview = buildReviewPicker(branch, () => target, 'AI review');
+    root.replaceChildren(...[message, name && h('label.push-branch-field', h('span.muted', 'New branch'), name), preReview, button, why, ask].filter(Boolean));
     paint();
     if (!message.value) message.focus();
   }
@@ -98,11 +122,12 @@ export function renderPushBar(opts) {
       if (url) window.open(url, '_blank', 'noopener');
       else note.textContent = 'Open the pull request on your code host: this remote is not one this knows.';
     };
+    const postReview = buildReviewPicker(() => r.branch, () => target, 'Review before PR');
     root.replaceChildren(...[
       h('span.push-done', `Pushed ${(r.sha || '').slice(0, 7)} to `, h('span.mono', r.branch)),
       r.checkedOut ? h('span.muted', { title: 'Your working copy is left as it was' }, 'git pull to have it in your working copy') : null,
       h('span.spacer'),
-      h('span.muted', 'Pull request into'), into, create, note,
+      h('span.muted', 'Pull request into'), into, postReview, create, note,
       opts.onClose ? h('button.icon-btn.push-close', { title: 'Done with this push', 'aria-label': 'Done with this push', onclick: opts.onClose }, '×') : null,
     ].filter(Boolean));
   }

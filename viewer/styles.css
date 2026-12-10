@@ -1815,3 +1815,50 @@ textarea.dw-edit-input::selection { background: var(--accent-soft); color: trans
   flex: 1; min-height: 400px; height: 100%; resize: none;
   padding: 12px 14px; font-size: 12.5px; line-height: 1.55; tab-size: 2;
 }
+
+/* ------------------------------------------------------------ Open PRs picker & Review workbench */
+
+.popover.pr-pop { width: min(460px, calc(100vw - 24px)); max-height: 520px; gap: 6px; }
+.pr-pop-head { display: flex; align-items: center; gap: 8px; padding: 2px 4px; }
+.pr-pop-list { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 4px; min-height: 60px; }
+.pr-pop-empty { padding: 14px 8px; text-align: center; font-size: 12.5px; }
+.pr-pop-item {
+  display: flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: 8px;
+  padding: 2px 4px 2px 2px; transition: background .12s var(--ease), border-color .12s var(--ease);
+}
+.pr-pop-item:hover { background: var(--raised); border-color: var(--border); }
+.pr-pop-item.active { background: var(--accent-soft); border-color: color-mix(in oklch, var(--accent) 40%, var(--border)); }
+.pr-pop-main {
+  flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; text-align: left;
+  padding: 6px 8px; height: auto; display: flex; flex-direction: column; gap: 2px;
+}
+.pr-pop-main:hover { background: transparent; border: 0; }
+.pr-pop-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pr-pop-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--text); }
+.pr-pop-sub { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-pop-rev { flex: none; font-size: 11.5px; height: 26px; padding: 0 9px; }
+
+.push-review-group { display: inline-flex; align-items: center; gap: 4px; }
+.review-agent-select, .review-mode-select, .review-verdict-select {
+  height: 28px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-size: 12px; max-width: 220px;
+}
+.review-publish-card {
+  display: flex; flex-direction: column; gap: 8px; margin: 10px 0 14px;
+  padding: 12px 14px; border-radius: 12px; background: var(--surface);
+  border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+.review-publish-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.review-summary-ta {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--code-bg); color: var(--text);
+  font: 12.5px/1.5 var(--sans); resize: vertical;
+}
+.review-summary-ta:focus { outline: none; border-color: var(--accent); }
+.review-publish-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.review-behalf-note { font-size: 11px; }
+.review-publish-ok {
+  padding: 6px 10px; border-radius: 7px; font-size: 12px; font-weight: 500;
+  color: var(--add); background: var(--add-soft); border: 1px solid color-mix(in oklch, var(--add) 35%, transparent);
+}
+.review-pick { margin: 0 4px 0 0; cursor: pointer; }

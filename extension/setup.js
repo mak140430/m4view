@@ -231,6 +231,14 @@ async function showProblem() {
   const retry = button('Try again', async () => openPage(data, await here()));
   box.hidden = false;
   const page = Object.assign(document.createElement('p'), { className: 'muted mono setup-url', textContent: data.link || '' });
+  if (r.error === 'not-repo') {
+    const openLocal = button('Open local folder', () => location.replace(chrome.runtime.getURL('viewer/index.html')));
+    box.replaceChildren(
+      Object.assign(document.createElement('h2'), { textContent: 'Open a Mule 4 repository' }),
+      p(r.message || 'Open a Mule 4 repo on Azure DevOps, GitHub, GitLab, or Bitbucket, or open a local folder.'),
+      openLocal);
+    return;
+  }
   box.replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'This page could not be opened' }), page, p(r.message || r.error));
   if (r.error === 'no-helper') return;       // the install steps below say what to do
   // git can't download it: a clone of your own is the way in. Your home folder is searched unless folders are set here.

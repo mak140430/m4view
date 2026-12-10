@@ -932,8 +932,11 @@ export async function gitHostAdapter(host, { url = '', dataweave = async () => n
       push: host.push ? pushChanges : undefined,
       createBranch: host.createBranch ? createBranch : undefined,
       prUrl: host.prUrl ? async (b, t, title) => host.prUrl(b, t, title) : undefined,
-      // a comment on the page's pull request (only when one is open there), posted on the user's click
-      prComment: pr && host.comment ? (c) => host.comment(c) : undefined,
+      hostKind: (host.key || '').split('|')[0] || '',
+      // Open PRs on this repository, inline/overall PR comments, and PR review verdict submission
+      pullRequests: host.pullRequests ? () => host.pullRequests() : undefined,
+      prComment: host.comment ? (c) => host.comment(c) : undefined,
+      prReview: host.reviewPr ? (req) => host.reviewPr(req) : undefined,
     };
   }
   return make('');

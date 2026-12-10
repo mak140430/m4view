@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { loadProject } from '../src/core/project.js';
 import { diffProjects } from '../src/core/diff.js';
-import { changedElements, reviewRequest, parseReview, postBody } from '../src/core/pr-review.js';
+import { changedElements, reviewRequest, parseReview, postBody, formatOverallReview } from '../src/core/pr-review.js';
 import { githubHost } from '../src/adapters/github.js';
 import { gitlabHost } from '../src/adapters/gitlab.js';
 import { bitbucketHost } from '../src/adapters/bitbucket.js';
@@ -49,6 +49,18 @@ eq('not a list', parseReview('No comments needed.', els, d).error, 'The answer w
 eq('empty list', parseReview('[]', els, d), { comments: [] });
 eq('post body', postBody({ severity: 'issue', comment: 'x' }), '**Issue:** x');
 
+// Summary + verdict JSON object format & formatOverallReview
+const fullReq = reviewRequest(d, { title: 'PR #42', includeSummary: true });
+ok('includeSummary asks for summary + verdict + comments', fullReq.text.includes('"summary"') && fullReq.text.includes('"verdict"'));
+const objReply = JSON.stringify({
+  summary: 'Adds ERP call and updates config.',
+  verdict: 'approve_suggestions',
+  comments: [{ id: els[0].id, file: 'src/main/mule/orders.xml', line: 5, severity: 'suggestion', comment: 'Add timeout.' }],
+});
+const parsedObj = parseReview(objReply, els, d);
+eq('parsed object summary & verdict', [parsedObj.summary, parsedObj.verdict, parsedObj.comments.length], ['Adds ERP call and updates config.', 'approve_suggestions', 1]);
+ok('formatOverallReview renders summary + bullets', formatOverallReview(parsedObj.summary, parsedObj.comments).includes('Adds ERP call') && formatOverallReview(parsedObj.summary, parsedObj.comments).includes('`src/main/mule/orders.xml:5`'));
+
 // ---------------------------------------------------------------- posting, per host
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const comment = { path: 'src/main/mule/orders.xml', line: 5, body: 'Text' };
@@ -93,12 +105,20 @@ eq('Bitbucket: request', [sent[0].u.endsWith('/repositories/acme/orders/pullrequ
 sent = [];
 const az = azureHost({ origin: 'https://dev.azure.com/acme', project: 'proj', repo: 'orders', url: 'https://dev.azure.com/acme/proj/_git/orders/pullrequest/12' }, { fetch: async (u, init = {}) => {
   sent.push({ u, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null, cred: init.credentials });
-  return json(200, { id: 1 });
+  if (u.includes('/_apis/connectionData')) return json(200, { authenticatedUser: { id: 'u-1' } });
+  return json(200, { id: 1, value: [{ pullRequestId: 42, title: 'Add ERP', createdBy: { displayName: 'Dev' }, sourceRefName: 'refs/heads/feat', targetRefName: 'refs/heads/main' }] });
 } });
 eq('Azure DevOps: inline', await az.comment(comment), { inline: true });
 const azPost = sent.find((x) => x.method === 'POST');
 ok('Azure DevOps: a thread on the right side of the file, with the sign-in', /\/pullRequests\/12\/threads\?api-version=/.test(azPost.u) && azPost.body.threadContext.filePath === '/src/main/mule/orders.xml'
   && azPost.body.threadContext.rightFileStart.line === 5 && azPost.body.comments[0].content === 'Text' && azPost.cred === 'include', azPost);
+const azPrs = await az.pullRequests();
+eq('Azure DevOps: pullRequests list', azPrs.map((p) => [p.id, p.title, p.source, p.target]), [['42', 'Add ERP', 'feat', 'main']]);
+await az.reviewPr({ prId: '42', verdict: 'approve', body: 'LGTM!' });
+const azVote = sent.find((x) => x.method === 'PUT' && /\/pullRequests\/42\/reviewers\/u-1/.test(x.u));
+ok('Azure DevOps: approve vote PUT with vote=10', azVote && azVote.body.vote === 10, azVote);
+const azSummary = sent.find((x) => x.method === 'POST' && /\/pullRequests\/42\/threads/.test(x.u) && x.body.comments[0].content === 'LGTM!');
+ok('Azure DevOps: overall summary thread posted', !!azSummary, sent);
 
 console.log(fails ? `${fails} failed` : 'pr review: all ok');
 process.exit(fails ? 1 : 0);

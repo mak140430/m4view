@@ -145,10 +145,10 @@ export function gitlabHost(loc, { fetch: rawFetch = globalThis.fetch.bind(global
       return (await call(`${base}/repository/merge_base?refs[]=${a}&refs[]=${b}`)).id || null;
     },
 
-    /** A comment on the page's merge request at a line of a file's new version, else on the merge request. -> {inline} */
-    async comment({ path, line, body }) {
-      const iid = loc.rest[0] === 'merge_requests' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null;
-      if (!iid) throw new Error('Not a merge request page.');
+    /** A comment on a merge request at a line of a file's new version, or overall when path/line omitted. -> {inline} */
+    async comment({ path, line, body, prId }) {
+      const iid = prId || (loc.rest[0] === 'merge_requests' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null);
+      if (!iid) throw new Error('Not a merge request.');
       const t = writeTokens[site];
       if (!t) throw needToken('GitLab takes comments from here only with a token.', site, tokenUrl, NEED);
       const post = async (url, payload) => {
@@ -160,26 +160,66 @@ export function gitlabHost(loc, { fetch: rawFetch = globalThis.fetch.bind(global
         if (r.status === 403) throw new Error(`GitLab refused the comment${m ? `: ${m}` : ''}`);
         return { r, m };
       };
-      if (line) {
+      if (path && line) {
         const mr = await call(`${base}/merge_requests/${iid}`);
         const d = mr.diff_refs || {};
         const { r, m } = await post(`${base}/merge_requests/${iid}/discussions`, { body, position: { position_type: 'text', base_sha: d.base_sha, start_sha: d.start_sha, head_sha: d.head_sha, old_path: path, new_path: path, new_line: line } });
         if (r.ok) return { inline: true };
         if (r.status !== 400) throw new Error(`GitLab answered ${r.status}${m ? `: ${m}` : ''}`);
       }
-      const { r, m } = await post(`${base}/merge_requests/${iid}/notes`, { body: `\`${path}${line ? `:${line}` : ''}\`\n\n${body}` });
+      const content = !path ? body : `\`${path}${line ? `:${line}` : ''}\`\n\n${body}`;
+      const { r, m } = await post(`${base}/merge_requests/${iid}/notes`, { body: content });
       if (!r.ok) throw new Error(`GitLab answered ${r.status}${m ? `: ${m}` : ''}`);
       return { inline: false };
+    },
+
+    async reviewPr({ prId, verdict = 'comment', body = '' }) {
+      const iid = prId || (loc.rest[0] === 'merge_requests' && /^\d+$/.test(loc.rest[1] || '') ? loc.rest[1] : null);
+      if (!iid) throw new Error('Not a merge request.');
+      const t = writeTokens[site];
+      if (!t) throw needToken('GitLab takes reviews from here only with a token.', site, tokenUrl, NEED);
+      const post = async (url, payload) => {
+        const r = await limit(() => fetch(url, { method: 'POST', credentials: 'omit', body: payload ? JSON.stringify(payload) : undefined,
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'PRIVATE-TOKEN': t } }));
+        const json = await r.json().catch(() => null);
+        if (r.status === 401) throw needToken('GitLab refused the token (expired, revoked, or without the api scope).', site, tokenUrl, NEED);
+        const m = typeof json?.message === 'string' ? json.message : json?.error || '';
+        if (!r.ok) throw new Error(`GitLab answered ${r.status}${m ? `: ${m}` : ''}`);
+      };
+      if (body && body.trim()) await post(`${base}/merge_requests/${iid}/notes`, { body: body.trim() });
+      if (verdict === 'approve' || verdict === 'approve_suggestions') await post(`${base}/merge_requests/${iid}/approve`);
+      else if (verdict === 'reset') await post(`${base}/merge_requests/${iid}/unapprove`);
+      return { ok: true, verdict };
+    },
+
+    async pullRequests() {
+      const list = await call(`${base}/merge_requests?state=opened&per_page=50`);
+      return (list || []).map((m) => {
+        const same = m.source_project_id === m.target_project_id;
+        return {
+          id: String(m.iid),
+          title: m.title || `!${m.iid}`,
+          author: m.author?.name || m.author?.username || '',
+          draft: !!(m.draft || m.work_in_progress),
+          date: m.updated_at || m.created_at || '',
+          source: same ? m.source_branch : '',
+          target: m.target_branch,
+          ...(!same ? { fork: true, sourceLabel: m.source_branch ? `fork:${m.source_branch}` : 'fork' } : {}),
+          ...(m.sha ? { headSha: m.sha } : {}),
+          url: m.web_url || `${loc.origin}/${loc.path}/-/merge_requests/${m.iid}`,
+        };
+      });
     },
 
     async pullRequest() {
       if (loc.rest[0] !== 'merge_requests' || !/^\d+$/.test(loc.rest[1] || '')) return null;
       const m = await call(`${base}/merge_requests/${loc.rest[1]}`);
       const d = m.diff_refs || {};
+      const meta = { id: String(m.iid), title: m.title || `!${m.iid}`, url: m.web_url || '' };
       if (m.source_project_id === m.target_project_id) {
-        return { source: m.source_branch, target: m.target_branch, ...(d.head_sha || m.sha ? { headSha: d.head_sha || m.sha } : {}), ...(d.base_sha ? { baseSha: d.base_sha } : {}) };
+        return { ...meta, source: m.source_branch, target: m.target_branch, ...(d.head_sha || m.sha ? { headSha: d.head_sha || m.sha } : {}), ...(d.base_sha ? { baseSha: d.base_sha } : {}) };
       }
-      return { source: '', target: m.target_branch, fork: true, sourceLabel: m.source_branch ? `fork:${m.source_branch}` : 'fork', headSha: d.head_sha || m.sha || '', baseSha: d.base_sha || '' };
+      return { ...meta, source: '', target: m.target_branch, fork: true, sourceLabel: m.source_branch ? `fork:${m.source_branch}` : 'fork', headSha: d.head_sha || m.sha || '', baseSha: d.base_sha || '' };
     },
 
     async sibling(name) {
