@@ -221,7 +221,7 @@ To install it, you need [Python 3.8+](https://www.python.org/downloads/) and [gi
 Then run one command (the setup guide shows it, with this extension's version in it):
 
 ```bash
-curl -fsSL https://github.com/mak140430/m4view/releases/download/v0.2.15/install-helper.py | python3 -
+curl -fsSL https://github.com/mak140430/m4view/releases/download/v0.2.16/install-helper.py | python3 -
 ```
 
 On Windows: `py -c "import urllib.request as u; exec(u.urlopen('<same url>').read())"`. It downloads that release's
