@@ -40,33 +40,33 @@ const selected = onlyIdx >= 0 && args[onlyIdx + 1]
   : new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 
 const SCENES = [
-  { id: 1, key: '1_github_to_canvas', gif: 'demo-1-github-to-canvas.gif', width: 1120 },
-  { id: 2, key: '2_edit_and_files', gif: 'demo-2-edit-and-files.gif', width: 1120 },
-  { id: 3, key: '3_prs_and_ai_review', gif: 'demo-3-prs-and-ai-review.gif', width: 1120 },
-  { id: 4, key: '4_checks_and_overview', gif: 'demo-4-checks-and-overview.gif', width: 1120 },
-  { id: 5, key: '5_ai_ask_mermaid', gif: 'demo-5-ai-ask-mermaid.gif', width: 1120 },
-  { id: 6, key: '6_dataweave_groq', gif: 'demo-6-dataweave-groq.gif', width: 1120 },
-  { id: 7, key: '7_visual_palette_edit', gif: 'demo-7-visual-palette-edit.gif', width: 1120 },
-  { id: 8, key: '8_xml_editor_groq', gif: 'demo-8-xml-editor-groq.gif', width: 1120 },
-  { id: 9, key: '9_munit_generator', gif: 'demo-9-munit-generator.gif', width: 1120 },
-  { id: 10, key: '10_merge_conflicts_ai', gif: 'demo-10-merge-conflicts-ai.gif', width: 1120 },
-  { id: 11, key: '11_power_tools', gif: 'demo-11-power-tools.gif', width: 1120 },
+  { id: 1, key: '1_github_to_canvas', gif: 'demo-1-github-to-canvas.gif', width: 880 },
+  { id: 2, key: '2_edit_and_files', gif: 'demo-2-edit-and-files.gif', width: 880 },
+  { id: 3, key: '3_prs_and_ai_review', gif: 'demo-3-prs-and-ai-review.gif', width: 880 },
+  { id: 4, key: '4_checks_and_overview', gif: 'demo-4-checks-and-overview.gif', width: 880 },
+  { id: 5, key: '5_ai_ask_mermaid', gif: 'demo-5-ai-ask-mermaid.gif', width: 880 },
+  { id: 6, key: '6_dataweave_groq', gif: 'demo-6-dataweave-groq.gif', width: 880 },
+  { id: 7, key: '7_visual_palette_edit', gif: 'demo-7-visual-palette-edit.gif', width: 880 },
+  { id: 8, key: '8_xml_editor_groq', gif: 'demo-8-xml-editor-groq.gif', width: 880 },
+  { id: 9, key: '9_munit_generator', gif: 'demo-9-munit-generator.gif', width: 880 },
+  { id: 10, key: '10_merge_conflicts_ai', gif: 'demo-10-merge-conflicts-ai.gif', width: 880 },
+  { id: 11, key: '11_power_tools', gif: 'demo-11-power-tools.gif', width: 880 },
 ];
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
 fs.mkdirSync(CACHE_MP4_DIR, { recursive: true });
 
-function encodeGif(frameDir, outPath, scaleWidth = 1120) {
+function encodeGif(frameDir, outPath, scaleWidth = 880) {
   const pal = path.join(frameDir, 'palette.png');
   const inp = path.join(frameDir, 'f_%05d.png');
   execFileSync('ffmpeg', [
     '-y', '-framerate', String(FPS), '-i', inp,
-    '-vf', `scale=${scaleWidth}:-1:flags=lanczos,palettegen=max_colors=192:stats_mode=diff`,
+    '-vf', `fps=10,scale=${scaleWidth}:-1:flags=lanczos,palettegen=max_colors=128:stats_mode=diff`,
     pal,
   ], { stdio: 'pipe' });
   execFileSync('ffmpeg', [
     '-y', '-framerate', String(FPS), '-i', inp, '-i', pal,
-    '-lavfi', `scale=${scaleWidth}:-1:flags=lanczos [x]; [x][1:v] paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`,
+    '-lavfi', `fps=10,scale=${scaleWidth}:-1:flags=lanczos [x]; [x][1:v] paletteuse=dither=none:diff_mode=rectangle`,
     '-loop', '0', outPath,
   ], { stdio: 'pipe' });
   const kb = Math.round(fs.statSync(outPath).size / 1024);

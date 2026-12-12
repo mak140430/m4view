@@ -24,57 +24,83 @@ Every demo below is recorded live from [`mak140430/m4view-demo-orders-api`](http
 ### 1. From GitHub XML to Studio-style Visual Canvas in one click
 Open any Mule 4 repository on GitHub, Azure DevOps, GitLab, or Bitbucket, click **M4View**, inspect DataWeave mappings, switch flows, and toggle the synchronized XML split pane.
 
-![From GitHub XML to visual flows and DataWeave inspector](docs/demos/demo-1-github-to-canvas.gif)
+<img src="docs/demos/demo-1-github-to-canvas.gif" alt="From GitHub XML to visual flows and DataWeave inspector" width="880" loading="lazy">
 
 ### 2. AI Ask — Local AI CLIs & Live API-Led Mermaid Sequence Diagrams
 Ask **Claude Code**, **Gemini CLI**, **Codex**, **OpenCode**, or **Antigravity** (even comparing 2 models side by side) to explain flows, propose edits, or draw interactive Mermaid sequence diagrams with 1-click **PNG** export. For your own projects, allow scanning your org's repositories (**`+ Repo`** in Ask or **`Overview → Services`**) to build a sequence diagram of an entire API-led scenario (Experience → Process → System).
 
-![AI Ask with Claude Code and Gemini CLI drawing live Mermaid sequence diagrams side by side](docs/demos/demo-5-ai-ask-mermaid.gif)
+<img src="docs/demos/demo-5-ai-ask-mermaid.gif" alt="AI Ask with Claude Code and Gemini CLI drawing live Mermaid sequence diagrams side by side" width="880" loading="lazy">
 
 ### 3. DataWeave Playground — Live `dw` CLI, MUnit Inputs & ~200 ms Groq Ghost Hints
 Open any Transform in the full-screen Playground with inputs pulled straight from your MUnit tests, get ~200 ms inline AI ghost completions powered by your **Groq / Cerebras / Gemini** key (**Tab** to accept), and watch the local DataWeave CLI re-run live as you type.
 
-![DataWeave Playground with live DataWeave CLI execution and Groq ~200 ms ghost hints](docs/demos/demo-6-dataweave-groq.gif)
+<img src="docs/demos/demo-6-dataweave-groq.gif" alt="DataWeave Playground with live DataWeave CLI execution and Groq ~200 ms ghost hints" width="880" loading="lazy">
 
-### 4. Visual Flow Building — Mule Palette Drag-and-Drop, Schema Inspector & Undo/Redo
+### More feature demos *(click any row to play)*
+
+<details>
+<summary><strong>4. Visual Flow Building — Mule Palette Drag-and-Drop, Schema Inspector &amp; Undo/Redo</strong></summary>
+
 Drag routers, scopes, transformers, or connectors from the **Palette** directly onto the canvas (auto-adding XML, namespaces, global configs, and `pom.xml` dependencies), edit schema-validated attributes visually, and use full **⌘Z / ⌘⇧Z** Undo/Redo.
 
-![Mule Palette drag-and-drop onto flow canvas, schema-aware inspector, and Undo/Redo](docs/demos/demo-7-visual-palette-edit.gif)
+<img src="docs/demos/demo-7-visual-palette-edit.gif" alt="Mule Palette drag-and-drop onto flow canvas, schema-aware inspector, and Undo/Redo" width="880" loading="lazy">
+</details>
 
-### 5. Live XML Editor — Schema Autocomplete, Groq Ghost Hints & Live Canvas Sync
+<details>
+<summary><strong>5. Live XML Editor — Schema Autocomplete, Groq Ghost Hints &amp; Live Canvas Sync</strong></summary>
+
 Edit Mule XML directly in the split pane with schema-aware completions (`config-ref`, `flow-ref`, `${properties}`, connector attributes) plus ~200 ms **Groq** ghost completions — the visual flow canvas above updates live as you edit.
 
-![Live XML editor with schema autocomplete, Groq ghost hints, and live visual canvas sync](docs/demos/demo-8-xml-editor-groq.gif)
+<img src="docs/demos/demo-8-xml-editor-groq.gif" alt="Live XML editor with schema autocomplete, Groq ghost hints, and live visual canvas sync" width="880" loading="lazy">
+</details>
 
-### 6. Browse & Edit Every File in the Repository (`pom.xml`, MUnit, DWL, YAML)
+<details>
+<summary><strong>6. Browse &amp; Edit Every File in the Repository (<code>pom.xml</code>, MUnit, DWL, YAML)</strong></summary>
+
 View, edit, create, and validate any file full-screen — changes stay in a unified multi-file browser draft with Undo/Redo until you review the diff and commit safely to a feature branch.
 
-![Browse and edit pom.xml, MUnit suites, and Mule files in a unified draft](docs/demos/demo-2-edit-and-files.gif)
+<img src="docs/demos/demo-2-edit-and-files.gif" alt="Browse and edit pom.xml, MUnit suites, and Mule files in a unified draft" width="880" loading="lazy">
+</details>
 
-### 7. MUnit Test Generator (`+ MUnit`) — Auto-Mocked Outbound Calls & Inline Suite
+<details>
+<summary><strong>7. MUnit Test Generator (<code>+ MUnit</code>) — Auto-Mocked Outbound Calls &amp; Inline Suite</strong></summary>
+
 Click **`+ MUnit`** on any flow to scaffold `src/test/munit/<file>-test-suite.xml` with every outbound HTTP/connector call automatically mocked and MUnit Maven dependencies added to `pom.xml` — ready to edit or run inline.
 
-![One-click MUnit test generator with auto-mocked outbound calls and pom.xml diff](docs/demos/demo-9-munit-generator.gif)
+<img src="docs/demos/demo-9-munit-generator.gif" alt="One-click MUnit test generator with auto-mocked outbound calls and pom.xml diff" width="880" loading="lazy">
+</details>
 
-### 8. Open PRs Browser, Visual PR Diff, Impact & AI Code Review + Approve
-Switch across all open pull requests from the toolbar, inspect added/modified steps on the canvas, review PR **Impact** (affected endpoints & missing QA properties), run an AI review with your chosen local CLI agent, and publish per-line + overall feedback or approve on your behalf.
+<details>
+<summary><strong>8. Open PRs Browser, Visual PR Diff, Impact &amp; AI Code Review + Approve</strong></summary>
 
-![Open PRs browser, visual diff, PR Impact, and AI Code Review workbench](docs/demos/demo-3-prs-and-ai-review.gif)
+Switch across all open pull requests from the toolbar, inspect added/modified steps on the canvas, review PR **Impact** (affected endpoints &amp; missing QA properties), run an AI review with your chosen local CLI agent, and publish per-line + overall feedback or approve on your behalf.
 
-### 9. Visual 3-Way Merge Conflict Resolver + AI Suggest
+<img src="docs/demos/demo-3-prs-and-ai-review.gif" alt="Open PRs browser, visual diff, PR Impact, and AI Code Review workbench" width="880" loading="lazy">
+</details>
+
+<details>
+<summary><strong>9. Visual 3-Way Merge Conflict Resolver + AI Suggest</strong></summary>
+
 Spot conflicting elements ringed in red on the canvas, inspect both branches side by side, click **Suggest** to let your local AI CLI explain and merge both changes cleanly, and preview **After the merge** before pushing a 2-parent merge commit to a feature branch.
 
-![Visual 3-way merge conflict resolver with AI Suggest and After the merge canvas preview](docs/demos/demo-10-merge-conflicts-ai.gif)
+<img src="docs/demos/demo-10-merge-conflicts-ai.gif" alt="Visual 3-way merge conflict resolver with AI Suggest and After the merge canvas preview" width="880" loading="lazy">
+</details>
 
-### 10. Static Checks, App Overview & Branches Side by Side
+<details>
+<summary><strong>10. Static Checks, App Overview &amp; Branches Side by Side</strong></summary>
+
 Catch plain-text secrets and missing error handlers automatically, compare properties across environments (`qa` vs `prod`), and see which changes reached which branches at a glance.
 
-![Static checks, App Overview environment property matrix, and Branches side by side](docs/demos/demo-4-checks-and-overview.gif)
+<img src="docs/demos/demo-4-checks-and-overview.gif" alt="Static checks, App Overview environment property matrix, and Branches side by side" width="880" loading="lazy">
+</details>
 
-### 11. Power-User Toolkit — `⌘K`, Visual Git Blame, Flow Trace, `secure::` Decryption & Services Map
+<details>
+<summary><strong>11. Power-User Toolkit — <code>⌘K</code>, Visual Git Blame, Flow Trace, <code>secure::</code> Decryption &amp; Services Map</strong></summary>
+
 Jump anywhere or search every branch with **`⌘K`**, colour canvas steps by **Author** or **Age**, trace variable reads/writes across sub-flows, export flows to **PNG/SVG**, decrypt `secure::` properties strictly in-browser, and scan org repos in **Overview → Services** to map end-to-end API-led scenarios.
 
-![Command palette, visual git blame, Flow Trace, in-browser secure decryption, and Services API-led map](docs/demos/demo-11-power-tools.gif)
+<img src="docs/demos/demo-11-power-tools.gif" alt="Command palette, visual git blame, Flow Trace, in-browser secure decryption, and Services API-led map" width="880" loading="lazy">
+</details>
 
 ## Install
 
