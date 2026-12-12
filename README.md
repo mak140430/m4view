@@ -5,9 +5,9 @@ An open-source Chrome extension (MIT) for Mule 4 projects — renders, diffs, te
 [![Chrome Web Store](https://img.shields.io/badge/Chrome%20Web%20Store-Install-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/m4view/okhagghkkpjibcneflnlcmogabfkhbcm)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-![M4View live walkthrough — GitHub to visual flows, file editing, open PRs & AI review](docs/demos/hero-walkthrough.gif)
+![M4View live walkthrough — GitHub to visual flows, AI Ask Mermaid diagrams, DataWeave + Groq ghost hints & AI PR review](docs/demos/hero-walkthrough.gif)
 
-> **Try it live:** install [M4View](https://chromewebstore.google.com/detail/m4view/okhagghkkpjibcneflnlcmogabfkhbcm) and open our public sample Mule 4 repository at **[`mak140430/m4view-demo-orders-api`](https://github.com/mak140430/m4view-demo-orders-api)** — includes Mule 4 flows, DataWeave scripts, MUnit tests, multi-environment properties, branches, and open PRs.
+> **Try it live:** install [M4View](https://chromewebstore.google.com/detail/m4view/okhagghkkpjibcneflnlcmogabfkhbcm) and open our public sample Mule 4 repository at **[`mak140430/m4view-demo-orders-api`](https://github.com/mak140430/m4view-demo-orders-api)** — includes Mule 4 flows, DataWeave scripts, MUnit tests, multi-environment properties, branches (including a live 3-way merge conflict branch), and open PRs.
 
 - [Demos](#demos)
 - [Install](#install)
@@ -19,27 +19,62 @@ An open-source Chrome extension (MIT) for Mule 4 projects — renders, diffs, te
 
 ## Demos
 
-Every demo below is recorded live from [`mak140430/m4view-demo-orders-api`](https://github.com/mak140430/m4view-demo-orders-api) in Chrome with M4View installed — no local setup required for browsing, visual diffs, file editing, or PR inspection.
+Every demo below is recorded live from [`mak140430/m4view-demo-orders-api`](https://github.com/mak140430/m4view-demo-orders-api) in Chrome with M4View installed — browsing, visual diffs, file editing, Palette building, and PR inspection work right in the browser with zero local setup; AI Ask, live DataWeave execution, and ~200 ms Groq ghost hints use your own local CLIs and keys.
 
 ### 1. From GitHub XML to Studio-style Visual Canvas in one click
 Open any Mule 4 repository on GitHub, Azure DevOps, GitLab, or Bitbucket, click **M4View**, inspect DataWeave mappings, switch flows, and toggle the synchronized XML split pane.
 
 ![From GitHub XML to visual flows and DataWeave inspector](docs/demos/demo-1-github-to-canvas.gif)
 
-### 2. Browse & edit every file in the repository (`pom.xml`, MUnit, DWL, YAML)
-View, edit, create, and validate any file full-screen — changes stay in a unified multi-file browser draft with ⌘Z Undo/Redo until you review the diff and commit to a feature branch.
+### 2. AI Ask — Local AI CLIs & Live API-Led Mermaid Sequence Diagrams
+Ask **Claude Code**, **Gemini CLI**, **Codex**, **OpenCode**, or **Antigravity** (even comparing 2 models side by side) to explain flows, propose edits, or draw interactive Mermaid sequence diagrams with 1-click **PNG** export. For your own projects, allow scanning your org's repositories (**`+ Repo`** in Ask or **`Overview → Services`**) to build a sequence diagram of an entire API-led scenario (Experience → Process → System).
+
+![AI Ask with Claude Code and Gemini CLI drawing live Mermaid sequence diagrams side by side](docs/demos/demo-5-ai-ask-mermaid.gif)
+
+### 3. DataWeave Playground — Live `dw` CLI, MUnit Inputs & ~200 ms Groq Ghost Hints
+Open any Transform in the full-screen Playground with inputs pulled straight from your MUnit tests, get ~200 ms inline AI ghost completions powered by your **Groq / Cerebras / Gemini** key (**Tab** to accept), and watch the local DataWeave CLI re-run live as you type.
+
+![DataWeave Playground with live DataWeave CLI execution and Groq ~200 ms ghost hints](docs/demos/demo-6-dataweave-groq.gif)
+
+### 4. Visual Flow Building — Mule Palette Drag-and-Drop, Schema Inspector & Undo/Redo
+Drag routers, scopes, transformers, or connectors from the **Palette** directly onto the canvas (auto-adding XML, namespaces, global configs, and `pom.xml` dependencies), edit schema-validated attributes visually, and use full **⌘Z / ⌘⇧Z** Undo/Redo.
+
+![Mule Palette drag-and-drop onto flow canvas, schema-aware inspector, and Undo/Redo](docs/demos/demo-7-visual-palette-edit.gif)
+
+### 5. Live XML Editor — Schema Autocomplete, Groq Ghost Hints & Live Canvas Sync
+Edit Mule XML directly in the split pane with schema-aware completions (`config-ref`, `flow-ref`, `${properties}`, connector attributes) plus ~200 ms **Groq** ghost completions — the visual flow canvas above updates live as you edit.
+
+![Live XML editor with schema autocomplete, Groq ghost hints, and live visual canvas sync](docs/demos/demo-8-xml-editor-groq.gif)
+
+### 6. Browse & Edit Every File in the Repository (`pom.xml`, MUnit, DWL, YAML)
+View, edit, create, and validate any file full-screen — changes stay in a unified multi-file browser draft with Undo/Redo until you review the diff and commit safely to a feature branch.
 
 ![Browse and edit pom.xml, MUnit suites, and Mule files in a unified draft](docs/demos/demo-2-edit-and-files.gif)
 
-### 3. Open PRs browser, visual PR diff, Impact & AI Code Review + Approve
-Switch across all open pull requests from the toolbar, inspect added/modified steps on the canvas, review PR Impact (affected endpoints & missing QA properties), run an AI review with your chosen local CLI agent, and publish per-line + overall feedback or approve on your behalf.
+### 7. MUnit Test Generator (`+ MUnit`) — Auto-Mocked Outbound Calls & Inline Suite
+Click **`+ MUnit`** on any flow to scaffold `src/test/munit/<file>-test-suite.xml` with every outbound HTTP/connector call automatically mocked and MUnit Maven dependencies added to `pom.xml` — ready to edit or run inline.
+
+![One-click MUnit test generator with auto-mocked outbound calls and pom.xml diff](docs/demos/demo-9-munit-generator.gif)
+
+### 8. Open PRs Browser, Visual PR Diff, Impact & AI Code Review + Approve
+Switch across all open pull requests from the toolbar, inspect added/modified steps on the canvas, review PR **Impact** (affected endpoints & missing QA properties), run an AI review with your chosen local CLI agent, and publish per-line + overall feedback or approve on your behalf.
 
 ![Open PRs browser, visual diff, PR Impact, and AI Code Review workbench](docs/demos/demo-3-prs-and-ai-review.gif)
 
-### 4. Static checks, App Overview & Branches side by side
+### 9. Visual 3-Way Merge Conflict Resolver + AI Suggest
+Spot conflicting elements ringed in red on the canvas, inspect both branches side by side, click **Suggest** to let your local AI CLI explain and merge both changes cleanly, and preview **After the merge** before pushing a 2-parent merge commit to a feature branch.
+
+![Visual 3-way merge conflict resolver with AI Suggest and After the merge canvas preview](docs/demos/demo-10-merge-conflicts-ai.gif)
+
+### 10. Static Checks, App Overview & Branches Side by Side
 Catch plain-text secrets and missing error handlers automatically, compare properties across environments (`qa` vs `prod`), and see which changes reached which branches at a glance.
 
 ![Static checks, App Overview environment property matrix, and Branches side by side](docs/demos/demo-4-checks-and-overview.gif)
+
+### 11. Power-User Toolkit — `⌘K`, Visual Git Blame, Flow Trace, `secure::` Decryption & Services Map
+Jump anywhere or search every branch with **`⌘K`**, colour canvas steps by **Author** or **Age**, trace variable reads/writes across sub-flows, export flows to **PNG/SVG**, decrypt `secure::` properties strictly in-browser, and scan org repos in **Overview → Services** to map end-to-end API-led scenarios.
+
+![Command palette, visual git blame, Flow Trace, in-browser secure decryption, and Services API-led map](docs/demos/demo-11-power-tools.gif)
 
 ## Install
 
