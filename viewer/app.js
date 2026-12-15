@@ -301,12 +301,24 @@ function renderSourceRoute(s) {
   const highlight = highlightFor(path);
 
   const backTarget = hasFile(s.file) ? s.file : defaultFile();
+  const isMuleConfig = Boolean(path.startsWith(MULE_DIR) && isXml && (project.configFor(path) || diff?.configs?.has(path)));
   const backBtn = backTarget
     ? h('button.file-view-back', {
       type: 'button',
       title: `Back to ${backTarget.replace(MULE_DIR, '')}`,
       onclick: () => writeHash({ file: backTarget, flow: s.flow || null }, true),
     }, '← Flows')
+    : null;
+  const splitBtn = isMuleConfig
+    ? h('button.file-view-back', {
+      type: 'button',
+      title: 'Show flows on top and XML underneath in parallel',
+      onclick: () => {
+        prefs.set('xml', '1');
+        if (diff) prefs.set('xmlDiff', '1');
+        writeHash({ file: path, flow: s.flow || null }, true);
+      },
+    }, 'Split view')
     : null;
 
   const actions = h('div.file-view-actions');
@@ -337,6 +349,7 @@ function renderSourceRoute(s) {
     main.replaceChildren(h('div.file-view',
       h('div.file-view-head',
         backBtn,
+        splitBtn,
         h('div.file-view-title',
           h('strong', fileName),
           h('span.muted.mono', path)),
@@ -515,6 +528,7 @@ function renderSourceRoute(s) {
   main.replaceChildren(h('div.file-view',
     h('div.file-view-head',
       backBtn,
+      splitBtn,
       h('div.file-view-title',
         h('strong', fileName),
         draftEntry ? h(`span.st.${draftEntry.before == null ? 'added' : 'changed'}`, draftEntry.before == null ? 'NEW' : 'MODIFIED') : null,
@@ -1055,9 +1069,22 @@ function renderCanvas(file, selectedId, { preserveScroll = null, animate = true 
         c.textChanged
           ? h('button.diff-xml-btn', {
             type: 'button',
-            title: `View full red/green XML diff of ${c.path.replace(MULE_DIR, '')}`,
+            title: `Show ${c.path.replace(MULE_DIR, '')} XML diff underneath in parallel`,
+            onclick: () => {
+              prefs.set('xml', '1');
+              prefs.set('xmlDiff', '1');
+              rendered.file = c.path;
+              writeHash({ file: c.path }, false);
+              renderXml(c.path, readHash());
+            },
+          }, 'Split XML')
+          : null,
+        c.textChanged
+          ? h('button.diff-xml-btn', {
+            type: 'button',
+            title: `Switch to full-screen XML diff of ${c.path.replace(MULE_DIR, '')}`,
             onclick: () => writeHash({ file: c.path, src: c.path }, true),
-          }, 'XML diff')
+          }, 'Full XML')
           : null),
       renderConfig(c, ctx))));
     if (preserveScroll) {
@@ -1269,6 +1296,7 @@ async function renderSearchView(s, seq) {
 // ------------------------------------------------------------------ XML pane
 
 const xmlShown = () => prefs.get('xml') === '1';
+const xmlDiffMode = () => prefs.get('xmlDiff') !== '0';
 /** Where the XML pane's file is drawn: the canvas, or in a comparison that file's section (its newer side). */
 const xmlRoot = () => (diff ? document.querySelector(`#main section.diff-file[data-file="${CSS.escape(rendered.file || '')}"]`) : $('main'));
 // an element of the comparison's older side only (removed): its lines are not in the file shown
@@ -1276,24 +1304,54 @@ const shownSide = (el) => !el.closest('[data-id^="was:"]');
 
 function renderXml(file, s) {
   xml = null;
+  // In diff mode, if `file` isn't a changed Mule XML, fall back to the first changed Mule XML config so XML toggle always shows something useful.
+  if (diff && (!file || (!diff.base?.texts?.has(file) && !diff.head?.texts?.has(file)))) {
+    const firstChanged = [...diff.configs.values()].find((c) => c.textChanged || c.status);
+    if (firstChanged) file = firstChanged.path;
+  }
   const config = project.configFor(file);
+  const hasDiffTexts = Boolean(diff && file && (diff.base?.texts?.has(file) || diff.head?.texts?.has(file)));
   const pane = $('xml');
   if (editing) {
     // the editor stays while its file and branch are drawn (each change kept redraws the canvas)
     if (editing.file === file && editing.branch === changesBranch()) {
       pane.hidden = false;
-      if (!pane.contains(editing.editor.el)) { pane.querySelector('.xml-view')?.remove(); pane.append(editing.editor.el); }
+      if (!pane.contains(editing.editor.el)) { pane.querySelector('.xml-view')?.remove(); pane.querySelector('.xml-diff-split')?.remove(); pane.append(editing.editor.el); }
       return;
     }
     endEdit(false);
   }
   pane.querySelector('.xml-edit')?.remove();
-  pane.hidden = !xmlShown() || !config;
+  pane.hidden = !xmlShown() || (!config && !hasDiffTexts);
   $('xml-toggle').classList.toggle('active', xmlShown());
-  const prevView = pane.querySelector('.xml-view');
+  const prevView = pane.querySelector('.xml-view, .xml-diff-split');
   const prevScroll = prevView && prevView.dataset.file === file ? { top: prevView.scrollTop, left: prevView.scrollLeft } : null;
   prevView?.remove();
   if (pane.hidden) return;
+
+  // In comparison mode, default to red/green XML diff underneath the visual canvas, with a 1-click toggle to Full XML or Full screen!
+  if (hasDiffTexts && (xmlDiffMode() || !config)) {
+    const before = diff.base?.texts?.get(file) ?? '';
+    const after = diff.head?.texts?.get(file) ?? '';
+    const shortName = file.replace(MULE_DIR, '');
+    const body = before === after
+      ? h('div.empty-state', `No XML text changes in ${shortName} in this comparison.`)
+      : diffView(before, after, highlightXml, 1, 1, file);
+    const wrap = h('div.xml-diff-split', { dataset: { file } },
+      h('div.xml-split-head',
+        h('span.mono', shortName),
+        h('div.seg.xml-split-seg',
+          h('button.active', { type: 'button', onclick: () => { prefs.set('xmlDiff', '1'); renderXml(file, readHash()); } }, 'XML diff'),
+          config ? h('button', { type: 'button', onclick: () => { prefs.set('xmlDiff', '0'); renderXml(file, readHash()); } }, 'Full XML') : null),
+        h('span.spacer'),
+        h('button.diff-xml-btn', { type: 'button', title: 'Open full-screen XML diff', onclick: () => writeHash({ file, src: file }, true) }, 'Full screen'),
+        h('button.icon-btn', { type: 'button', title: 'Close XML pane', onclick: () => { prefs.set('xml', '0'); renderXml(file, readHash()); } }, '×')),
+      h('div.xml-split-body', body));
+    pane.append(wrap);
+    if (prevScroll) { wrap.querySelector('.xml-split-body').scrollTop = prevScroll.top; }
+    return;
+  }
+
   xml = xmlPane(config.source, (from, to) => {
     const p = new URLSearchParams(location.hash.slice(1));
     p.set('L', from === to ? `${from}` : `${from}-${to}`);
@@ -1301,6 +1359,17 @@ function renderXml(file, s) {
     pointAt(from, to);
   }, adapter.versions && project === live ? elementHistory(file) : null, canEdit() ? (anchor) => startEdit(file, anchor) : null);
   xml.el.dataset.file = file;
+  if (hasDiffTexts) {
+    const shortName = file.replace(MULE_DIR, '');
+    xml.el.prepend(h('div.xml-split-head',
+      h('span.mono', shortName),
+      h('div.seg.xml-split-seg',
+        h('button', { type: 'button', onclick: () => { prefs.set('xmlDiff', '1'); renderXml(file, readHash()); } }, 'XML diff'),
+        h('button.active', { type: 'button', onclick: () => { prefs.set('xmlDiff', '0'); renderXml(file, readHash()); } }, 'Full XML')),
+      h('span.spacer'),
+      h('button.diff-xml-btn', { type: 'button', title: 'Open full-screen XML diff', onclick: () => writeHash({ file, src: file }, true) }, 'Full screen'),
+      h('button.icon-btn', { type: 'button', title: 'Close XML pane', onclick: () => { prefs.set('xml', '0'); renderXml(file, readHash()); } }, '×')));
+  }
   pane.append(xml.el);
   if (prevScroll) { xml.el.scrollTop = prevScroll.top; xml.el.scrollLeft = prevScroll.left; }
   if (s.sel) showLines(s.sel, false);
