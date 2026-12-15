@@ -303,7 +303,15 @@ export function githubHost(loc, { fetch: rawFetch = globalThis.fetch.bind(global
       if (loc.rest[0] !== 'pull' || !/^\d+$/.test(loc.rest[1] || '')) return null;
       const p = await call(`${base}/pulls/${loc.rest[1]}`);
       const same = p.head?.repo?.full_name === p.base?.repo?.full_name;
-      const meta = { id: String(p.number), title: p.title || `PR #${p.number}`, url: p.html_url || '' };
+      const merged = Boolean(p.merged || p.merged_at);
+      const mergeSha = p.merge_commit_sha || '';
+      const meta = {
+        id: String(p.number),
+        title: p.title || `PR #${p.number}`,
+        url: p.html_url || '',
+        ...(merged ? { merged: true } : {}),
+        ...(mergeSha ? { mergeSha } : {}),
+      };
       if (same) return { ...meta, source: p.head.ref, target: p.base.ref, ...(p.head?.sha ? { headSha: p.head.sha } : {}), ...(p.base?.sha ? { baseSha: p.base.sha } : {}) };
       return { ...meta, source: '', target: p.base.ref, fork: true, sourceLabel: p.head?.label || p.head?.ref || 'fork', headSha: p.head?.sha || '', baseSha: p.base?.sha || '' };
     },

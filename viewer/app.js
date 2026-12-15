@@ -2008,6 +2008,49 @@ function renderDiffTree(currentFile, currentFlow) {
 }
 
 /**
+ * Resolves the commit range for a pull request (active OR already completed/merged).
+ * For completed/merged PRs — or whenever mergeBase(targetTip, head) === head because the PR is
+ * already in target's history — diffs against the PR's pre-merge baseSha instead of today's target tip
+ * (otherwise mergeBase(targetTip, head) === head would show "No changes in this commit.").
+ */
+async function resolvePrRange(pr, tips) {
+  if (!pr) return null;
+  const targetTip = (pr.target && tips[pr.target]) || '';
+  const liveSrc = (pr.source && tips[pr.source]) || '';
+  const isMerged = Boolean(pr.merged);
+  let srcSha = isMerged ? (pr.headSha || liveSrc || pr.mergeSha || '') : (liveSrc || pr.headSha || '');
+  if (!srcSha) return null;
+  const srcRef = (!isMerged && liveSrc) ? pr.source : (pr.source || pr.sourceLabel || srcSha.slice(0, 7));
+
+  const historicalRange = async () => {
+    let rev = srcSha;
+    let base = null;
+    if (pr.baseSha && pr.baseSha !== rev) {
+      const mb = adapter.mergeBase ? await adapter.mergeBase(pr.baseSha, rev).catch(() => null) : null;
+      base = (mb && mb !== rev) ? mb : pr.baseSha;
+    } else if (pr.baseSha && pr.mergeSha && pr.baseSha !== pr.mergeSha) {
+      rev = pr.mergeSha;
+      base = pr.baseSha;
+    } else if (pr.mergeSha) {
+      rev = pr.mergeSha;
+      base = pr.baseSha || `${rev}~1`;
+    }
+    if (!base || base === rev) return null;
+    return { rev, base, vs: null, ref: srcRef, into: null, with: pr.target || null };
+  };
+
+  if (isMerged) return historicalRange();
+
+  const targetSha = targetTip || pr.baseSha || '';
+  if (!targetSha) return null;
+  const mb = adapter.mergeBase ? await adapter.mergeBase(targetSha, srcSha).catch(() => null) : null;
+  // Already merged into target even if the host didn't flag `merged` (e.g., detected from page text).
+  if (mb === srcSha && pr.baseSha && pr.baseSha !== srcSha) return historicalRange();
+  const base = (mb && mb !== srcSha) ? mb : (pr.baseSha && pr.baseSha !== srcSha ? pr.baseSha : (mb || targetSha));
+  return { rev: srcSha, base, vs: targetSha, ref: srcRef, into: pr.target || null, with: null };
+}
+
+/**
  * A link copied from any code host (file, lines, branch) opened here; selection: text selected on that page;
  * text: the page's text, where a pull request names its branches ("source into target"): then it opens as a
  * merge preview of the source into the target.
@@ -2018,16 +2061,12 @@ async function openLink(url, selection = '', text = '', pr = null) {
   const at = await locate({ url, selection, text }, { files: live.allPaths || [], branches: log.branches.branches, read: (p) => adapter.read(p) });
   if (pr) at.pr = pr;
   const { current, tips } = log.branches;
-  if (at.pr && tips[at.pr.target]) {
-    const srcSha = tips[at.pr.source] || at.pr.headSha || '';
-    const srcRef = tips[at.pr.source] ? at.pr.source : (at.pr.sourceLabel || srcSha.slice(0, 7));
-    if (srcSha) {
-      const base = (adapter.mergeBase ? await adapter.mergeBase(tips[at.pr.target], srcSha).catch(() => null) : null) || at.pr.baseSha || null;
-      if (base) {
-        if (at.pr.id) activePr = at.pr;
-        const file = at.path && live.configFor(at.path) ? at.path : null;
-        return writeHash({ file, rev: srcSha, base, vs: tips[at.pr.target], ref: srcRef, into: at.pr.target, pr: at.pr.id || null }, true);
-      }
+  if (at.pr && (tips[at.pr.target] || at.pr.baseSha)) {
+    const range = await resolvePrRange(at.pr, tips);
+    if (range) {
+      if (at.pr.id) activePr = at.pr;
+      const file = at.path && live.configFor(at.path) ? at.path : null;
+      return writeHash({ file, ...range, pr: at.pr.id || null }, true);
     }
   }
   if (!at.path && !at.sha) return;
@@ -2276,22 +2315,15 @@ async function openPullRequest(pr, { openReview = false } = {}) {
   if (!pr) return;
   log.branches ??= adapter.branches ? await adapter.branches() : { current: '', branches: [], tips: {} };
   const tips = log.branches?.tips || {};
-  const srcSha = (pr.source && tips[pr.source]) || pr.headSha || '';
-  const targetSha = (pr.target && tips[pr.target]) || pr.baseSha || '';
-  if (!srcSha || !targetSha) {
+  const range = await resolvePrRange(pr, tips);
+  if (!range) {
     showEditToast(`Could not resolve commits for PR #${pr.id}.`, { error: true });
     return;
   }
-  const base = (adapter.mergeBase ? await adapter.mergeBase(targetSha, srcSha).catch(() => null) : null) || pr.baseSha || targetSha;
-  const srcRef = pr.source || pr.sourceLabel || srcSha.slice(0, 7);
   activePr = pr;
   writeHash({
     file: null,
-    rev: srcSha,
-    base,
-    vs: targetSha,
-    ref: srcRef,
-    into: pr.target,
+    ...range,
     pr: pr.id,
     ...(openReview ? { review: '1' } : {}),
   }, true);

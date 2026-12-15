@@ -215,7 +215,15 @@ export function gitlabHost(loc, { fetch: rawFetch = globalThis.fetch.bind(global
       if (loc.rest[0] !== 'merge_requests' || !/^\d+$/.test(loc.rest[1] || '')) return null;
       const m = await call(`${base}/merge_requests/${loc.rest[1]}`);
       const d = m.diff_refs || {};
-      const meta = { id: String(m.iid), title: m.title || `!${m.iid}`, url: m.web_url || '' };
+      const merged = String(m.state || '').toLowerCase() === 'merged';
+      const mergeSha = m.merge_commit_sha || m.squash_commit_sha || '';
+      const meta = {
+        id: String(m.iid),
+        title: m.title || `!${m.iid}`,
+        url: m.web_url || '',
+        ...(merged ? { merged: true } : {}),
+        ...(mergeSha ? { mergeSha } : {}),
+      };
       if (m.source_project_id === m.target_project_id) {
         return { ...meta, source: m.source_branch, target: m.target_branch, ...(d.head_sha || m.sha ? { headSha: d.head_sha || m.sha } : {}), ...(d.base_sha ? { baseSha: d.base_sha } : {}) };
       }

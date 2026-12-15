@@ -259,7 +259,15 @@ export function bitbucketHost(loc, { fetch: rawFetch = globalThis.fetch.bind(glo
       const srcName = p.source?.branch?.name || '';
       const headSha = p.source?.commit?.hash || '';
       const baseSha = p.destination?.commit?.hash || '';
-      const meta = { id: String(p.id), title: p.title || `PR #${p.id}`, url: p.links?.html?.href || '' };
+      const merged = String(p.state || '').toUpperCase() === 'MERGED';
+      const mergeSha = p.merge_commit?.hash || '';
+      const meta = {
+        id: String(p.id),
+        title: p.title || `PR #${p.id}`,
+        url: p.links?.html?.href || '',
+        ...(merged ? { merged: true } : {}),
+        ...(mergeSha ? { mergeSha } : {}),
+      };
       if (same) return { ...meta, source: srcName, target: p.destination.branch.name, ...(headSha ? { headSha } : {}), ...(baseSha ? { baseSha } : {}) };
       const label = p.source?.repository?.full_name && srcName ? `${p.source.repository.full_name}:${srcName}` : (srcName || 'fork');
       return { ...meta, source: '', target: p.destination.branch.name, fork: true, sourceLabel: label, headSha, baseSha };

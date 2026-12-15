@@ -259,7 +259,15 @@ export function azureHost(loc, { fetch: rawFetch = globalThis.fetch.bind(globalT
       const r = await call(`${base}/pullRequests/${id}`);
       const headSha = r.lastMergeSourceCommit?.commitId || '';
       const baseSha = r.lastMergeTargetCommit?.commitId || '';
-      const meta = { id: String(r.pullRequestId || id), title: r.title || `PR #${id}`, url: `${loc.origin}/${enc(loc.project)}/_git/${enc(loc.repo)}/pullrequest/${id}` };
+      const mergeSha = r.lastMergeCommit?.commitId || '';
+      const merged = String(r.status || '').toLowerCase() === 'completed';
+      const meta = {
+        id: String(r.pullRequestId || id),
+        title: r.title || `PR #${id}`,
+        url: `${loc.origin}/${enc(loc.project)}/_git/${enc(loc.repo)}/pullrequest/${id}`,
+        ...(merged ? { merged: true } : {}),
+        ...(mergeSha ? { mergeSha } : {}),
+      };
       if (!r.forkSource) return { ...meta, source: branchName(r.sourceRefName), target: branchName(r.targetRefName), ...(headSha ? { headSha } : {}), ...(baseSha ? { baseSha } : {}) };
       return { ...meta, source: '', target: branchName(r.targetRefName), fork: true, sourceLabel: `fork:${branchName(r.sourceRefName)}`, headSha, baseSha };
     },
