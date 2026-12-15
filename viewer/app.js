@@ -1050,7 +1050,15 @@ function renderCanvas(file, selectedId, { preserveScroll = null, animate = true 
     main.append(...[...diff.configs.values()].filter((c) => c.status || c.textChanged).map((c) => h('section.diff-file', { dataset: { file: c.path } },
       h('div.diff-file-head', h(`span.st.${c.status || 'changed'}${c.textChanged ? '' : '.indirect'}`, STATUS_LETTER[c.status] || (c.textChanged ? 'M' : '•')),
         c.path.replace(MULE_DIR, ''),
-        diff.sides?.files.get(c.path) ? h('span.muted.diff-side', sideText(c.status || 'changed', diff.sides.files.get(c.path), diff.sides.names)) : null),
+        diff.sides?.files.get(c.path) ? h('span.muted.diff-side', sideText(c.status || 'changed', diff.sides.files.get(c.path), diff.sides.names)) : null,
+        h('span.spacer'),
+        c.textChanged
+          ? h('button.diff-xml-btn', {
+            type: 'button',
+            title: `View full red/green XML diff of ${c.path.replace(MULE_DIR, '')}`,
+            onclick: () => writeHash({ file: c.path, src: c.path }, true),
+          }, 'XML diff')
+          : null),
       renderConfig(c, ctx))));
     if (preserveScroll) {
       main.scrollTop = preserveScroll.top;
@@ -1987,8 +1995,15 @@ function renderDiffTree(currentFile, currentFlow) {
       const flows = c.flows.filter((f) => f.diff && f.name && (!q || f.name.toLowerCase().includes(q)));
       if (q && !flows.length) return null;
       return h('div.tree-file',
-        h(`a.tree-file-name${c.path === currentFile ? '.active' : ''}`, { onclick: () => writeHash({ file: c.path }, true) },
-          mark(c.status, !c.textChanged), c.path.replace(MULE_DIR, '')),
+        h(`a.tree-file-name${(c.path === currentFile && !s.src) || s.src === c.path ? '.active' : ''}`, { onclick: () => writeHash({ file: c.path }, true) },
+          mark(c.status, !c.textChanged), c.path.replace(MULE_DIR, ''),
+          c.textChanged
+            ? h('button.tree-xml-diff', {
+              type: 'button',
+              title: `View XML diff of ${c.path.replace(MULE_DIR, '')}`,
+              onclick: (e) => { e.stopPropagation(); writeHash({ file: c.path, src: c.path }, true); },
+            }, 'XML')
+            : null),
         h('ul', flows.map((f) => h('li', h(`a.diff-${f.diff}${f.name === currentFlow ? '.active' : ''}`, { title: f.name, onclick: () => navigate(f.name) },
           h('img', { src: icons.url(f.key), alt: '' }), f.name)))));
     }).filter(Boolean),

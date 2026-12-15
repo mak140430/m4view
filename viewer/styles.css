@@ -664,6 +664,12 @@ tr.changed > th { color: var(--text); font-weight: 600; }
   background: color-mix(in oklch, var(--bg) 85%, transparent); backdrop-filter: blur(10px);
 }
 .diff-file-head .st { font-family: var(--mono); }
+.diff-xml-btn { height: 24px; padding: 0 9px; font: 500 11.5px var(--sans); border-radius: 6px; }
+.tree-xml-diff {
+  margin-left: auto; height: 18px; padding: 0 5px; font: 600 10px var(--mono);
+  border-radius: 4px; opacity: 0.55; flex: none;
+}
+.tree-file-name:hover .tree-xml-diff, .tree-file-name.active .tree-xml-diff { opacity: 1; }
 .diff-file .flow, .diff-file [data-id] { scroll-margin-top: 56px; }
 
 /* ------------------------------------------------------------ full-window diff */
