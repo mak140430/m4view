@@ -26,12 +26,21 @@ Open any Mule 4 repository on GitHub, Azure DevOps, GitLab, or Bitbucket, click 
 
 <img src="docs/demos/demo-1-github-to-canvas.gif" alt="From GitHub XML to visual flows and DataWeave inspector" width="880" loading="lazy">
 
-### 2. AI Ask — Local AI CLIs & Live API-Led Mermaid Sequence Diagrams
+### 2. AI Pull Request Review — Browse Open PRs, Visual Diff, Impact & Publish/Approve
+Review any open pull request across **GitHub, Azure DevOps, GitLab, or Bitbucket** without leaving M4View:
+1. Click **PRs** in the toolbar to browse and switch between all open pull requests on the repository.
+2. Inspect added/modified Mule steps visually on the canvas, plus **Impact** (affected endpoints, MUnit coverage & missing environment properties).
+3. Open **Review**, pick which local AI CLI runs the review (**Claude Code**, **Gemini CLI**, **Codex**, **OpenCode**, or **Antigravity**), and click **Run AI review** to generate an overall summary, recommended verdict, and per-line comments tied to canvas steps.
+4. Edit, check/uncheck, or dismiss any comment, choose **Per-line + overall** / **Overall summary only** / **Per-line only** and your PR decision (**Approve PR**, **Request changes**, etc.), then click **Publish** — nothing is posted until you click Publish, and it posts under your own signed-in account. *(You can also run a pre-PR self-review directly from the **Changes** bar before opening a PR.)*
+
+<img src="docs/demos/demo-3-prs-and-ai-review.gif" alt="Open PRs browser, visual diff, PR Impact, and AI Code Review workbench with Publish and Approve" width="880" loading="lazy">
+
+### 3. AI Ask — Local AI CLIs & Live API-Led Mermaid Sequence Diagrams
 Ask **Claude Code**, **Gemini CLI**, **Codex**, **OpenCode**, or **Antigravity** (even comparing 2 models side by side) to explain flows, propose edits, or draw interactive Mermaid sequence diagrams with 1-click **PNG** export. For your own projects, allow scanning your org's repositories (**`+ Repo`** in Ask or **`Overview → Services`**) to build a sequence diagram of an entire API-led scenario (Experience → Process → System).
 
 <img src="docs/demos/demo-5-ai-ask-mermaid.gif" alt="AI Ask with Claude Code and Gemini CLI drawing live Mermaid sequence diagrams side by side" width="880" loading="lazy">
 
-### 3. DataWeave Playground — Live `dw` CLI, MUnit Inputs & ~200 ms Groq Ghost Hints
+### 4. DataWeave Playground — Live `dw` CLI, MUnit Inputs & ~200 ms Groq Ghost Hints
 Open any Transform in the full-screen Playground with inputs pulled straight from your MUnit tests, get ~200 ms inline AI ghost completions powered by your **Groq / Cerebras / Gemini** key (**Tab** to accept), and watch the local DataWeave CLI re-run live as you type.
 
 <img src="docs/demos/demo-6-dataweave-groq.gif" alt="DataWeave Playground with live DataWeave CLI execution and Groq ~200 ms ghost hints" width="880" loading="lazy">
@@ -39,7 +48,7 @@ Open any Transform in the full-screen Playground with inputs pulled straight fro
 ### More feature demos *(click any row to play)*
 
 <details>
-<summary><strong>4. Visual Flow Building — Mule Palette Drag-and-Drop, Schema Inspector &amp; Undo/Redo</strong></summary>
+<summary><strong>5. Visual Flow Building — Mule Palette Drag-and-Drop, Schema Inspector &amp; Undo/Redo</strong></summary>
 
 Drag routers, scopes, transformers, or connectors from the **Palette** directly onto the canvas (auto-adding XML, namespaces, global configs, and `pom.xml` dependencies), edit schema-validated attributes visually, and use full **⌘Z / ⌘⇧Z** Undo/Redo.
 
@@ -47,7 +56,7 @@ Drag routers, scopes, transformers, or connectors from the **Palette** directly 
 </details>
 
 <details>
-<summary><strong>5. Live XML Editor — Schema Autocomplete, Groq Ghost Hints &amp; Live Canvas Sync</strong></summary>
+<summary><strong>6. Live XML Editor — Schema Autocomplete, Groq Ghost Hints &amp; Live Canvas Sync</strong></summary>
 
 Edit Mule XML directly in the split pane with schema-aware completions (`config-ref`, `flow-ref`, `${properties}`, connector attributes) plus ~200 ms **Groq** ghost completions — the visual flow canvas above updates live as you edit.
 
@@ -55,7 +64,7 @@ Edit Mule XML directly in the split pane with schema-aware completions (`config-
 </details>
 
 <details>
-<summary><strong>6. Browse &amp; Edit Every File in the Repository (<code>pom.xml</code>, MUnit, DWL, YAML)</strong></summary>
+<summary><strong>7. Browse &amp; Edit Every File in the Repository (<code>pom.xml</code>, MUnit, DWL, YAML)</strong></summary>
 
 View, edit, create, and validate any file full-screen — changes stay in a unified multi-file browser draft with Undo/Redo until you review the diff and commit safely to a feature branch.
 
@@ -63,19 +72,11 @@ View, edit, create, and validate any file full-screen — changes stay in a unif
 </details>
 
 <details>
-<summary><strong>7. MUnit Test Generator (<code>+ MUnit</code>) — Auto-Mocked Outbound Calls &amp; Inline Suite</strong></summary>
+<summary><strong>8. MUnit Test Generator (<code>+ MUnit</code>) — Auto-Mocked Outbound Calls &amp; Inline Suite</strong></summary>
 
 Click **`+ MUnit`** on any flow to scaffold `src/test/munit/<file>-test-suite.xml` with every outbound HTTP/connector call automatically mocked and MUnit Maven dependencies added to `pom.xml` — ready to edit or run inline.
 
 <img src="docs/demos/demo-9-munit-generator.gif" alt="One-click MUnit test generator with auto-mocked outbound calls and pom.xml diff" width="880" loading="lazy">
-</details>
-
-<details>
-<summary><strong>8. Open PRs Browser, Visual PR Diff, Impact &amp; AI Code Review + Approve</strong></summary>
-
-Switch across all open pull requests from the toolbar, inspect added/modified steps on the canvas, review PR **Impact** (affected endpoints &amp; missing QA properties), run an AI review with your chosen local CLI agent, and publish per-line + overall feedback or approve on your behalf.
-
-<img src="docs/demos/demo-3-prs-and-ai-review.gif" alt="Open PRs browser, visual diff, PR Impact, and AI Code Review workbench" width="880" loading="lazy">
 </details>
 
 <details>
