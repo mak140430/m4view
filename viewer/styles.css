@@ -941,15 +941,24 @@ input.play-input-name.bad { border-color: var(--del); }
 /* the toolbar keeps every control on one line: labels give way first, then the search hint shrinks */
 .topbar { min-width: 0; }
 .palette-hint, .where { flex-shrink: 1; min-width: 0; }
+.where { min-width: 56px; }
 /* a label keeps its menu's room: the search box gives way first */
 .topbar label { flex-shrink: 0; }
-.palette-hint { min-width: 140px; }
+.palette-hint { min-width: 140px; overflow: hidden; }
 .palette-hint > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-hint .kbd { flex-shrink: 0; }
-@media (max-width: 1500px) { #icons-wrap { display: none !important; } }
-@media (max-width: 1460px) {
+@media (max-width: 1720px) {
+  #icons-wrap { display: none !important; }
+  /* keep every control visible without horizontal clipping in side panels and laptop windows */
+  .topbar, .diffbar { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: 7px; row-gap: 6px; }
+  .topbar::after { content: ""; order: 9; flex-basis: 100%; height: 0; }
+  .topbar .seg { order: 10; flex-wrap: wrap; max-width: 100%; }
+  #connectors-toggle { order: 10; }
+  #colour-wrap, #env-wrap { order: 12; }
+}
+@media (max-width: 1120px) {
   .palette-hint > span:first-child { display: none; }
-  .palette-hint { flex-shrink: 0; min-width: auto; width: auto; padding: 0 7px; margin-left: 4px; }
+  .palette-hint { flex-shrink: 0; min-width: auto; width: auto; gap: 0; padding: 0 8px; margin-left: 4px; }
 }
 /* a variable's name gets the room; the format picker keeps to its content */
 .play-card-head { gap: 6px; }
@@ -1081,15 +1090,10 @@ details.endpoint.kind-api > summary { padding-left: 34px; }
 /* ------------------------------------------------------------ narrow: the side panel, a small window */
 
 @media (max-width: 900px) {
-  /* the bar wraps: navigation on the first row, the views and their settings below */
-  .topbar, .diffbar { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: 8px; row-gap: 6px; }
-  .topbar::after, .topbar::before { content: ""; order: 9; flex-basis: 100%; }
-  .topbar .seg { order: 10; flex-wrap: wrap; max-width: 100%; }
-  .topbar::before { order: 11; }
-  #colour-wrap, #env-wrap { order: 12; }
+  /* narrow side panel: break Colour/Env onto their own row and turn the sidebar into a drawer */
+  .topbar::before { content: ""; order: 11; flex-basis: 100%; height: 0; }
   .topbar .spacer { display: none; }
-  .palette-hint { margin-left: auto; flex-shrink: 0; min-width: auto; width: auto; padding: 0 7px; }
-  .palette-hint > span:first-child { display: none; }
+  .palette-hint { margin-left: auto; }
   /* the file list opens over the canvas */
   body.sidebar-open .sidebar {
     display: flex; position: fixed; top: var(--bars, 48px); bottom: 0; left: 0; z-index: 14; width: min(300px, 85vw) !important;

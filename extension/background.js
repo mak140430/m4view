@@ -157,9 +157,17 @@ chrome.runtime.onUpdateAvailable.addListener(async ({ version }) => {
 
 // ------------------------------------------------------------------ the edge tab (edge.js)
 
-// Clean up any legacy dynamic 'edge-github' registration from earlier versions now that github.com is in static content_scripts.
-chrome.runtime.onInstalled.addListener(() => {
+// Clean up any legacy dynamic 'edge-github' registration from earlier versions now that github.com is in static content_scripts,
+// and retroactively inject edge.js into already-open code-host tabs so users do not have to manually refresh after installing/updating.
+const EDGE_MATCHES = ['https://dev.azure.com/*', 'https://*.visualstudio.com/*', 'https://github.com/*', 'https://gitlab.com/*', 'https://bitbucket.org/*'];
+chrome.runtime.onInstalled.addListener(async () => {
   chrome.scripting.unregisterContentScripts({ ids: ['edge-github'] }).catch(() => {});
+  try {
+    const tabs = await chrome.tabs.query({ url: EDGE_MATCHES });
+    for (const tab of tabs) {
+      if (tab.id != null) chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['edge.js'] }).catch(() => {});
+    }
+  } catch { /* host permissions may be withheld by user */ }
 });
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
