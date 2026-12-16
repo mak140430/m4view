@@ -943,10 +943,14 @@ input.play-input-name.bad { border-color: var(--del); }
 .palette-hint, .where { flex-shrink: 1; min-width: 0; }
 /* a label keeps its menu's room: the search box gives way first */
 .topbar label { flex-shrink: 0; }
-.palette-hint { min-width: 120px; }
+.palette-hint { min-width: 140px; }
 .palette-hint > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-hint .kbd { flex-shrink: 0; }
 @media (max-width: 1500px) { #icons-wrap { display: none !important; } }
-@media (max-width: 1300px) { .palette-hint > span:first-child { display: none; } .palette-hint { min-width: 0; margin-left: 4px; } }
+@media (max-width: 1460px) {
+  .palette-hint > span:first-child { display: none; }
+  .palette-hint { flex-shrink: 0; min-width: auto; width: auto; padding: 0 7px; margin-left: 4px; }
+}
 /* a variable's name gets the room; the format picker keeps to its content */
 .play-card-head { gap: 6px; }
 .play-card-head select { width: 74px; flex: none; padding: 0 2px; }
@@ -1084,7 +1088,7 @@ details.endpoint.kind-api > summary { padding-left: 34px; }
   .topbar::before { order: 11; }
   #colour-wrap, #env-wrap { order: 12; }
   .topbar .spacer { display: none; }
-  .palette-hint { margin-left: auto; min-width: 0; }
+  .palette-hint { margin-left: auto; flex-shrink: 0; min-width: auto; width: auto; padding: 0 7px; }
   .palette-hint > span:first-child { display: none; }
   /* the file list opens over the canvas */
   body.sidebar-open .sidebar {

@@ -261,15 +261,12 @@ async function settings() {
   const mark = (v) => $('open-in').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.v === v));
   mark(openIn);
   $('open-in').querySelectorAll('button').forEach((b) => { b.onclick = async () => { await chrome.storage.sync.set({ openIn: b.dataset.v }); mark(b.dataset.v); }; });
-  // the edge tab (edge.js): on Azure DevOps, GitLab and Bitbucket as installed; GitHub once allowed
-  const github = { origins: ['https://github.com/*'] };
+  // the edge tab (edge.js): enabled across Azure DevOps, GitHub, GitLab and Bitbucket by default
   const paintEdge = async () => {
     const { edge } = await chrome.storage.sync.get(DEFAULTS);
     $('edge').querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.v === (edge ? 'on' : 'off')));
-    $('edge-github').hidden = !edge || await chrome.permissions.contains(github);
   };
   $('edge').querySelectorAll('button').forEach((b) => { b.onclick = async () => { await chrome.storage.sync.set({ edge: b.dataset.v === 'on' }); paintEdge(); }; });
-  $('edge-github-allow').onclick = async () => { await chrome.permissions.request(github).catch(() => false); paintEdge(); };
   paintEdge();
   // Opt-in local ~/.m2 & Anypoint Studio icon loader (OFF by default: uses clean-room built-in icons)
   const studioWrap = $('local-studio-icons');

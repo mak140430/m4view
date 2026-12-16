@@ -157,18 +157,10 @@ chrome.runtime.onUpdateAvailable.addListener(async ({ version }) => {
 
 // ------------------------------------------------------------------ the edge tab (edge.js)
 
-// GitHub pages get it only once the setup page was allowed to show it there (github.com is an optional permission:
-// a required one would have Chrome turn the extension off for everyone until they accepted it)
-const GITHUB = { id: 'edge-github', matches: ['https://github.com/*'], js: ['edge.js'], runAt: 'document_idle' };
-async function edgeOnGitHub() {
-  const allowed = await chrome.permissions.contains({ origins: GITHUB.matches });
-  const registered = (await chrome.scripting.getRegisteredContentScripts({ ids: [GITHUB.id] })).length > 0;
-  if (allowed && !registered) await chrome.scripting.registerContentScripts([GITHUB]);
-  if (!allowed && registered) await chrome.scripting.unregisterContentScripts({ ids: [GITHUB.id] });
-}
-chrome.permissions.onAdded.addListener(() => edgeOnGitHub().catch(() => {}));
-chrome.permissions.onRemoved.addListener(() => edgeOnGitHub().catch(() => {}));
-chrome.runtime.onInstalled.addListener(() => edgeOnGitHub().catch(() => {}));
+// Clean up any legacy dynamic 'edge-github' registration from earlier versions now that github.com is in static content_scripts.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.scripting.unregisterContentScripts({ ids: ['edge-github'] }).catch(() => {});
+});
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (msg?.type !== 'edge-open' || sender.id !== chrome.runtime.id || !sender.tab || sender.frameId !== 0) return false;

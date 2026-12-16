@@ -117,9 +117,8 @@ Jump anywhere or search every branch with **`⌘K`**, colour canvas steps by **A
 
 When it's installed, a short setup guide opens. For the four code hosts, nothing else is needed.
 
-On Azure DevOps, GitLab and Bitbucket repository pages an arrow sits on the right edge: it slides the viewer in over
-the page, as wide as you drag its edge (double-click it for the whole page). GitHub gets it once you allow it in the
-settings; the settings also turn it off.
+On Azure DevOps, GitHub, GitLab and Bitbucket repository pages an arrow sits on the right edge: it slides the viewer in over
+the page, as wide as you drag its edge (double-click it for the whole page); settings can turn it off anytime.
 
 ## Open a project
 

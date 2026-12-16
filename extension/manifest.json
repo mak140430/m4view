@@ -39,9 +39,6 @@
     "https://bitbucket.org/*",
     "http://127.0.0.1/*"
   ],
-  "optional_host_permissions": [
-    "https://github.com/*"
-  ],
   "side_panel": {
     "default_path": "panel.html"
   },
@@ -50,6 +47,7 @@
       "matches": [
         "https://dev.azure.com/*",
         "https://*.visualstudio.com/*",
+        "https://github.com/*",
         "https://gitlab.com/*",
         "https://bitbucket.org/*"
       ],
